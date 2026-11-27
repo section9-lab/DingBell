@@ -10,10 +10,19 @@ const snapshotTime = v.pipe(v.string(), v.maxLength(64));
 const productVersions = SUPPORT_KNOWLEDGE_VERSIONS;
 const availabilitySchema = v.picklist(['in_stock', 'out_of_stock', 'unknown']);
 const profileStatusSchema = v.picklist(['complete', 'partial', 'unavailable']);
-const missingFieldSchema = v.picklist(['description', 'attributes', 'dimensions', 'weight', 'images', 'stock']);
+const missingFieldSchema = v.picklist(['description', 'attributes', 'variants', 'dimensions', 'weight', 'images', 'stock']);
 const attributeSchema = v.strictObject({
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(120)),
   value: v.pipe(v.string(), v.minLength(1), v.maxLength(1000)),
+});
+const variantSchema = v.strictObject({
+  name: v.nullable(v.pipe(v.string(), v.maxLength(4096))),
+  color: v.nullable(v.pipe(v.string(), v.maxLength(120))),
+  size: v.nullable(v.pipe(v.string(), v.maxLength(120))),
+  price: v.nullable(v.pipe(v.string(), v.maxLength(64))),
+  currency: v.nullable(v.pipe(v.string(), v.maxLength(16))),
+  availability: availabilitySchema,
+  archived: v.nullable(v.boolean()),
 });
 
 /** v2 is frozen: in-flight runs must keep the exact surface they were admitted with. */
@@ -66,7 +75,9 @@ export const aiProductContextV3Schema = v.pipe(v.strictObject({
     createdAt: v.nullable(snapshotTime),
     observedAt: v.nullable(snapshotTime),
     profileStatus: profileStatusSchema,
-    missingFields: v.pipe(v.array(missingFieldSchema), v.maxLength(6)),
+    variants: v.pipe(v.array(variantSchema), v.maxLength(20)),
+    variantsTruncated: v.boolean(),
+    missingFields: v.pipe(v.array(missingFieldSchema), v.maxLength(7)),
   })),
   canSend: v.literal(false),
 }), v.check(row => row.status === 'matched' ? row.product !== null : row.product === null));
@@ -82,6 +93,7 @@ interface ProductRowV2 {
   skuSource: 'list' | 'details' | 'both'; listObservedAt: number; factsObservedAt: number | null;
 }
 interface ProductRowV3 {
+  id: string; modelId: string | null;
   name: string | null; price: string | null; currency: string | null;
   archived: number | null; primaryImage: string | null; images: string | null; createdAt: string | null;
   stockHasStock: number | null; stockObservedAt: number | null;
@@ -147,7 +159,12 @@ function profileStatus(descriptionState: string | null, attributesState: string 
   return descriptionState === 'complete' && attributesState === 'complete' ? 'complete' as const : 'partial' as const;
 }
 
-function readV3(row: ProductRowV3): AiProductContextV3 {
+type Variant = { name: string | null; color: string | null; size: string | null; price: string | null; currency: string | null; availability: 'in_stock' | 'out_of_stock' | 'unknown'; archived: boolean | null };
+function attributeValue(attributes: { name: string; value: string }[], pattern: RegExp) {
+  return attributes.find(attribute => pattern.test(attribute.name))?.value.slice(0, 120) ?? null;
+}
+const colorName = /^(цвет|color|颜色)$/i, sizeName = /^(размер|size|尺寸)$/i;
+function readV3(row: ProductRowV3, variants: Variant[], variantsTruncated: boolean): AiProductContextV3 {
   const images = imageList(row.images, row.primaryImage);
   const attributes = attributeList(row.attributesJSON);
   const length = positive(row.lengthMm), width = positive(row.widthMm), height = positive(row.heightMm);
@@ -160,9 +177,10 @@ function readV3(row: ProductRowV3): AiProductContextV3 {
     : row.stockHasStock === 1 ? 'in_stock' as const
       : row.stockHasStock === 0 ? 'out_of_stock' as const : 'unknown' as const;
   const description = row.description?.trim().slice(0, 4000) || null;
-  const missingFields: ('description' | 'attributes' | 'dimensions' | 'weight' | 'images' | 'stock')[] = [];
+  const missingFields: ('description' | 'attributes' | 'variants' | 'dimensions' | 'weight' | 'images' | 'stock')[] = [];
   if (!description) missingFields.push('description');
   if (!attributes.length) missingFields.push('attributes');
+  if (!variants.some(variant => variant.color !== null)) missingFields.push('variants');
   if (!dimensions) missingFields.push('dimensions');
   if (weight === null || !row.weightUnit) missingFields.push('weight');
   if (!images.length) missingFields.push('images');
@@ -175,8 +193,38 @@ function readV3(row: ProductRowV3): AiProductContextV3 {
       stockObservedAt: at(row.stockObservedAt), description, attributes, dimensions,
       weight: weight !== null && row.weightUnit ? { value: weight, unit: row.weightUnit } : null,
       images, createdAt: row.createdAt, observedAt,
-      profileStatus: profileStatus(row.descriptionState, row.attributesState), missingFields,
+      profileStatus: profileStatus(row.descriptionState, row.attributesState), variants, variantsTruncated, missingFields,
     },
+  };
+}
+
+async function readVariants(db: D1Database, scope: ControlScope, modelId: string | null): Promise<{ variants: Variant[]; truncated: boolean }> {
+  if (!modelId) return { variants: [], truncated: false };
+  const rows = (await db.prepare(`SELECT product.id,json_extract(product.facts,'$.name') AS name,
+      json_extract(product.facts,'$.price') AS price,json_extract(product.facts,'$.currency') AS currency,
+      COALESCE(json_extract(product.facts,'$.archived'),json_extract(product.listing,'$.archived')) AS archived,
+      product.stock_has_stock AS stockHasStock,product.stock_observed_at AS stockObservedAt,
+      profile.attributes_json AS attributesJSON
+    FROM product LEFT JOIN product_service_profile profile ON profile.organization_id=product.organization_id
+      AND profile.store_id=product.store_id AND profile.product_id=product.id
+    WHERE product.organization_id=? AND product.store_id=? AND product.model_id=? ORDER BY product.id LIMIT 21`)
+    .bind(scope.organizationId, scope.storeId, modelId).all<{ id: string; name: string | null; price: string | null; currency: string | null; archived: number | null; stockHasStock: number | null; stockObservedAt: number | null; attributesJSON: string | null }>()).results;
+  return {
+    truncated: rows.length > 20,
+    variants: rows.slice(0, 20).map(row => {
+      const attributes = attributeList(row.attributesJSON);
+      return {
+        name: row.name,
+        color: attributeValue(attributes, colorName),
+        size: attributeValue(attributes, sizeName),
+        price: row.price,
+        currency: row.currency,
+        availability: row.stockObservedAt === null ? 'unknown' as const
+          : row.stockHasStock === 1 ? 'in_stock' as const
+            : row.stockHasStock === 0 ? 'out_of_stock' as const : 'unknown' as const,
+        archived: row.archived === null ? null : !!row.archived,
+      };
+    }),
   };
 }
 
@@ -204,7 +252,7 @@ export async function readAiProductContext(env: { DB?: D1Database }, scope: Cont
         json_extract(product.facts,'$.price') AS price,json_extract(product.facts,'$.currency') AS currency,
         COALESCE(json_extract(product.facts,'$.archived'),json_extract(product.listing,'$.archived')) AS archived,
         json_extract(product.facts,'$.primaryImage') AS primaryImage,json_extract(product.facts,'$.images') AS images,
-        json_extract(product.facts,'$.createdAt') AS createdAt,
+        json_extract(product.facts,'$.createdAt') AS createdAt,product.model_id AS modelId,
         product.stock_has_stock AS stockHasStock,product.stock_observed_at AS stockObservedAt,
         product.list_observed_at AS listObservedAt,product.facts_observed_at AS factsObservedAt,
         profile.description,profile.attributes_json AS attributesJSON,
@@ -219,7 +267,8 @@ export async function readAiProductContext(env: { DB?: D1Database }, scope: Cont
       .bind(scope.organizationId, scope.storeId, resolved.sku).all<ProductRowV3>()).results;
     if (rows.length === 0) return nothing('not_imported', resolved.sku, resolved.resolvedFrom);
     if (rows.length > 1) return nothing('ambiguous', resolved.sku, resolved.resolvedFrom);
-    return { ...readV3(rows[0]!), sku: resolved.sku, resolvedFrom: resolved.resolvedFrom };
+    const row = rows[0]!, variantContext = await readVariants(db, scope, row.modelId);
+    return { ...readV3(row, variantContext.variants, variantContext.truncated), sku: resolved.sku, resolvedFrom: resolved.resolvedFrom };
   }
 
   const rows = (await db.prepare(`SELECT product.id,

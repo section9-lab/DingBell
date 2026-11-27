@@ -3326,4 +3326,6 @@ Cloudflare 最新真云检查使用全新 D1、全部 54 份迁移、实际 Pi W
 - **非聊天同步唤醒**：生产关闭 `SYNC_DISCOVERY_INTERVAL_MS` 后，cron 只在 `pollingEnabled` 时唤醒 StoreCoordinator；聊天可由 Webhook 推进，但商品与订单流的 `due_at` 一直停在过去，商品详情与客服档案因此不再同步。现在 cron 始终唤醒 due 的非聊天来源，聊天发现仍受部署开关控制。
 - **回复延迟定位**：生产 16:48:53 入站、16:50:18 生成 `send_intent`、16:56:37 才建立 `send_attempt`，中间 6 分 19 秒没有 Ozon 请求；原因是 scheduled tick 长时间占住 ConversationController，回复 alarm 无法按时触发。25 秒窗口让 tick 尽快释放，回复不再排在同步任务后面。
 - **闭环验证（生产）**：买家 05:55:20 发送「Сколько стоит эта шапка?」，05:56:23 生成 `send_intent`，06:04:13 `send_attempt` 记录 `sent / HTTP 200 / provider_result=success`，`message` 新增 `direction=outbound` 的俄语回答「…цена — 26,80 CNY…」，Ozon 聊天窗口可见。
-- **验证**：`npm test` 1070/1070、`npm run check:types`、`biome lint`、`drizzle-kit check` 通过。
+- **变体颜色投影**：`get_product_info` v3 增加 `variants`（最多 20 个），从同 `model_id` 的商品属性中提取颜色/尺码、价格和可用性；不返回内部商品 ID、offerId 或精确库存。
+- **全量回填**：生产商品同步恢复后，994 个商品完成详情同步并创建客服档案；属性按 10 个一批、描述按 1 个一批继续回填。
+- **验证**：`npm test` 1071/1071、`npm run check:types`、`biome lint`、`drizzle-kit check` 通过。
