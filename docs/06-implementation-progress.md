@@ -3327,6 +3327,6 @@ Cloudflare 最新真云检查使用全新 D1、全部 54 份迁移、实际 Pi W
 - **回复延迟定位**：生产 16:48:53 入站、16:50:18 生成 `send_intent`、16:56:37 才建立 `send_attempt`，中间 6 分 19 秒没有 Ozon 请求；原因是 scheduled tick 长时间占住 ConversationController，回复 alarm 无法按时触发。25 秒窗口让 tick 尽快释放，回复不再排在同步任务后面。
 - **闭环验证（生产）**：买家 05:55:20 发送「Сколько стоит эта шапка?」，05:56:23 生成 `send_intent`，06:04:13 `send_attempt` 记录 `sent / HTTP 200 / provider_result=success`，`message` 新增 `direction=outbound` 的俄语回答「…цена — 26,80 CNY…」，Ozon 聊天窗口可见。
 - **新商品详情容错**：新商品在 Ozon 返回缺少 `name` 时不再让整个详情批次 `invalid_response`；商品名允许为空。同步租约从 20 秒延长到 60 秒，避免大详情批次在 D1 提交前过期。
-- **变体颜色投影**：`get_product_info` v3 增加 `variants`（最多 20 个），从同 `model_id` 的商品属性中提取颜色/尺码、价格和可用性；不返回内部商品 ID、offerId 或精确库存。
+- **变体选项投影**：`get_product_info` v3 增加 `variants`（最多 20 个），每个变体返回属性列表（颜色、尺码、体积等，取决于类目）、价格和可用性；不返回内部商品 ID、offerId 或精确库存。
 - **全量回填（进行中）**：生产商品同步恢复后，目录发现 994 个商品，950 个已完成详情并创建客服档案；44 个新商品的详情批次仍在重试。属性/描述回填仍受同步调度问题阻塞，当前只对目标型号的 4 个颜色变体手工补齐了颜色属性。
 - **验证**：`npm test` 1072/1072、`npm run check:types`、`biome lint`、`drizzle-kit check` 通过。

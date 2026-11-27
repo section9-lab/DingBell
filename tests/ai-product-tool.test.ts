@@ -94,7 +94,7 @@ test('v3 exposes a customer-safe product profile and still excludes cost, source
   }
 });
 
-test('v3 exposes grouped variant colors without internal product identifiers', { timeout: 30000 }, async t => {
+test('v3 exposes grouped variant options without internal product identifiers', { timeout: 30000 }, async t => {
   const x = await fixture('support-reply-v3'); t.after(x.f.close);
   const m = await import('../src/modules/ai-runs/product.ts'), id = x.run.request.runId;
   await x.f.db.prepare("UPDATE message SET sku='5787036301' WHERE id='question'").run();
@@ -110,12 +110,14 @@ test('v3 exposes grouped variant colors without internal product identifiers', {
       .bind(productId, JSON.stringify({ offerId, sku: productId === '6326867951' ? '5787036301' : productId }), JSON.stringify({ offerId, name: 'Повязка на голову', price: '26.80', currency: 'CNY', archived: false }), model).run();
     await x.f.db.prepare(`INSERT INTO product_service_profile(organization_id,store_id,product_id,attributes_json,attributes_state,description_state,updated_at)
       VALUES('org','store',?,?,'complete','unavailable',3)`)
-      .bind(productId, JSON.stringify([{ name: 'Цвет', value: color }])).run();
+      .bind(productId, JSON.stringify([{ name: 'Цвет', value: color }, { name: 'Размер', value: 'универсальный' }])).run();
   }
   const context = await m.readAiProductContext(x.env, x.scope, id);
   assert.equal(context.status, 'matched');
   assert.ok(context.product && 'variants' in context.product);
   assert.deepEqual(context.product.variants.map(variant => variant.color), ['чёрный', 'натуральный серый', 'белый']);
+  assert.deepEqual(context.product.variants.map(variant => variant.attributes.map(attribute => attribute.name)), [['Цвет', 'Размер'], ['Цвет', 'Размер'], ['Цвет', 'Размер']]);
+  assert.deepEqual(context.product.variants.map(variant => variant.size), ['универсальный', 'универсальный', 'универсальный']);
   assert.equal(context.product.variantsTruncated, false);
   assert.equal((context.product.missingFields as string[]).includes('variants'), false);
   assert.equal(JSON.stringify(context).includes('6326868077'), false);

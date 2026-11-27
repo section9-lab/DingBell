@@ -17,6 +17,7 @@ const attributeSchema = v.strictObject({
 });
 const variantSchema = v.strictObject({
   name: v.nullable(v.pipe(v.string(), v.maxLength(4096))),
+  attributes: v.pipe(v.array(attributeSchema), v.maxLength(20)),
   color: v.nullable(v.pipe(v.string(), v.maxLength(120))),
   size: v.nullable(v.pipe(v.string(), v.maxLength(120))),
   price: v.nullable(v.pipe(v.string(), v.maxLength(64))),
@@ -159,7 +160,7 @@ function profileStatus(descriptionState: string | null, attributesState: string 
   return descriptionState === 'complete' && attributesState === 'complete' ? 'complete' as const : 'partial' as const;
 }
 
-type Variant = { name: string | null; color: string | null; size: string | null; price: string | null; currency: string | null; availability: 'in_stock' | 'out_of_stock' | 'unknown'; archived: boolean | null };
+type Variant = { name: string | null; attributes: { name: string; value: string }[]; color: string | null; size: string | null; price: string | null; currency: string | null; availability: 'in_stock' | 'out_of_stock' | 'unknown'; archived: boolean | null };
 function attributeValue(attributes: { name: string; value: string }[], pattern: RegExp) {
   return attributes.find(attribute => pattern.test(attribute.name))?.value.slice(0, 120) ?? null;
 }
@@ -180,7 +181,7 @@ function readV3(row: ProductRowV3, variants: Variant[], variantsTruncated: boole
   const missingFields: ('description' | 'attributes' | 'variants' | 'dimensions' | 'weight' | 'images' | 'stock')[] = [];
   if (!description) missingFields.push('description');
   if (!attributes.length) missingFields.push('attributes');
-  if (!variants.some(variant => variant.color !== null)) missingFields.push('variants');
+  if (!variants.some(variant => variant.attributes.length)) missingFields.push('variants');
   if (!dimensions) missingFields.push('dimensions');
   if (weight === null || !row.weightUnit) missingFields.push('weight');
   if (!images.length) missingFields.push('images');
@@ -215,6 +216,7 @@ async function readVariants(db: D1Database, scope: ControlScope, modelId: string
       const attributes = attributeList(row.attributesJSON);
       return {
         name: row.name,
+        attributes: attributes.slice(0, 20),
         color: attributeValue(attributes, colorName),
         size: attributeValue(attributes, sizeName),
         price: row.price,
