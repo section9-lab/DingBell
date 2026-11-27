@@ -127,23 +127,32 @@ export function listStoresAwaitingDiscovery(db:D1Database,limit:number,includeCh
     JOIN store_coordinator AS coordinator ON coordinator.store_id=authority.store_id AND coordinator.organization_id=authority.organization_id
     WHERE ${validSource} AND authority.due_at<=${nowSQL}
       AND (?=1 OR authority.source<>'chat')
+      AND (authority.source<>'chat' OR NOT EXISTS(SELECT 1 FROM store_push_endpoint WHERE store_id=authority.store_id AND organization_id=authority.organization_id AND cutover_at IS NOT NULL))
       AND (coordinator.blocked_until IS NULL OR coordinator.blocked_until<=${nowSQL})
       AND (coordinator.lease_until IS NULL OR coordinator.lease_until<=${nowSQL})
-      AND NOT EXISTS(SELECT 1 FROM store_push_endpoint WHERE store_id=authority.store_id AND organization_id=authority.organization_id AND cutover_at IS NOT NULL)
     ORDER BY authority.due_at LIMIT ?`).bind(includeChat?1:0,limit).all<SyncScope>();
 }
 
-export async function getStoreCoordinatorRuntime(db:D1Database,scope:SyncScope):Promise<StoreCoordinatorRecord|null> {
-  const push=await pushCoordinatorRuntime(db,scope);if(push.handled)return push.runtime;
+function normalCoordinatorRuntime(db:D1Database,scope:SyncScope,includeChat:boolean) {
   return db.prepare(`SELECT store.organization_id AS orgId,store.id AS storeId,MAX(MIN(authority.due_at),COALESCE(coordinator.blocked_until,0)) AS dueAt,
     coordinator.lease_until AS leaseUntil,coordinator.blocked_until AS blockedUntil FROM store JOIN store_coordinator AS coordinator ON coordinator.store_id=store.id
     JOIN store_sync_source AS authority ON authority.store_id=store.id WHERE store.id=? AND store.organization_id=? AND ${validSource}
-    GROUP BY store.id`).bind(scope.storeId,scope.orgId).first<StoreCoordinatorRecord>();
+    ${includeChat?'':"AND authority.source<>'chat'"}
+    GROUP BY store.id HAVING COUNT(authority.source)>0`).bind(scope.storeId,scope.orgId).first<StoreCoordinatorRecord>();
+}
+export async function getStoreCoordinatorRuntime(db:D1Database,scope:SyncScope):Promise<StoreCoordinatorRecord|null> {
+  const push=await pushCoordinatorRuntime(db,scope);
+  if(!push.handled)return normalCoordinatorRuntime(db,scope,true);
+  // Chat is push-only after cutover, but products and orders still need a polling alarm.
+  const normal=await normalCoordinatorRuntime(db,scope,false);
+  if(!normal)return push.runtime;
+  if(!push.runtime)return normal;
+  return {...push.runtime,dueAt:Math.min(push.runtime.dueAt,normal.dueAt),leaseUntil:push.runtime.leaseUntil??normal.leaseUntil,blockedUntil:push.runtime.blockedUntil??normal.blockedUntil};
 }
 export async function claimSyncLease(db:D1Database,scope:SyncScope & {source?:SyncSource;token:string;leaseMs?:number;push?:SyncLease['push']}):Promise<SyncLease|null> {
   if(scope.source)sourceValue(scope.source);
   const duration=Math.max(1_000,Math.min(scope.leaseMs??20_000,60_000)),marker=crypto.randomUUID();
-  const gate=scope.push?pushJobCondition({...scope,...scope.push}):{sql:'NOT EXISTS(SELECT 1 FROM store_push_endpoint WHERE store_id=store_coordinator.store_id AND cutover_at IS NOT NULL)',values:[]};
+  const gate=scope.push?pushJobCondition({...scope,...scope.push}):{sql:"(authority.source<>'chat' OR NOT EXISTS(SELECT 1 FROM store_push_endpoint WHERE store_id=store_coordinator.store_id AND cutover_at IS NOT NULL))",values:[]};
   const candidate=`SELECT authority.source FROM store_sync_source AS authority JOIN store ON store.id=authority.store_id
     WHERE authority.store_id=store_coordinator.store_id AND authority.organization_id=store_coordinator.organization_id
       AND ${validSource} AND (?=1 OR authority.due_at<=${nowSQL}) AND (? IS NULL OR authority.source=?) AND (${gate.sql})

@@ -83,6 +83,15 @@ test('real D1 synchronization commits an immutable page and its checkpoint under
     await db.prepare("UPDATE store_coordinator SET blocked_until=NULL,lease_source='chat',lease_token='lease',lease_until=? WHERE store_id=?").bind(Date.now() + 20_000, polled).run();
     assert.deepEqual(await ids(), [], 'a live lease is not woken twice');
   });
+  await context.test('a Push cutover stops chat polling but not product and order streams', async () => {
+    const id = await addStore('push-products');
+    await db.prepare("INSERT INTO store_sync_source(store_id,organization_id,source,enabled,epoch,credential_version,due_at,updated_at) VALUES(?,'sync-org','products',1,1,1,1,1)").bind(id).run();
+    await db.prepare(`INSERT INTO store_push_endpoint (store_id,organization_id,endpoint_id,revision,generation,mode,seller_id,secret_hash,key_version,nonce,ciphertext,cutover_at,created_at,updated_at)
+      VALUES (?,'sync-org','endpoint-push-products',1,1,'active','999','hash','v1','nonce','ciphertext',1,1,1)`).bind(id).run();
+    assert.deepEqual((await listStoresAwaitingDiscovery(db, 50, false)).results.map(row => row.storeId), [id]);
+    const claimed = await claimSyncLease(db, { orgId, storeId: id, token: crypto.randomUUID() });
+    assert.equal(claimed?.source, 'products');
+  });
   await context.test('only current managers enable, machine authorization persists after logout, and lease has one winner', async () => {
     const id = await addStore('permissions');
     assert.equal(await setStoreSyncEnabled(db, { ...actor, actorUserId:'sync-member' }, id, 1, false), null);

@@ -1,6 +1,7 @@
 import { NOW_MS } from '../../platform/database/sql.ts';
 import {readEndpoint} from '../ozon-push/storage.ts';
 import {runPushPage} from '../ozon-push/worker.ts';
+import {hasRunnablePushJob} from '../ozon-push/storage.ts';
 import { listOzonChats, readOzonMessages, OzonReadError } from '../conversations/ozon.ts';
 import { CredentialError, decryptCredentials } from '../stores/credentials.ts';
 import { getDueProductWork } from '../products/storage.ts';
@@ -70,7 +71,11 @@ export async function runSyncPage(env: SyncBindings & { DB: D1Database }, scope:
   now?: () => number;
 } = {}): Promise<void> {
   const endpoint=await readEndpoint(env.DB,scope);
-  if(endpoint?.cutoverAt!=null){if(endpoint.mode==='active')await runPushPage(env,scope,options);return;}
+  // A Push cutover is chat-specific. Product and order streams still need polling even when
+  // chat is push-only; otherwise their due timestamps freeze forever after cutover.
+  if(endpoint?.cutoverAt!=null&&endpoint.mode==='active'&&await hasRunnablePushJob(env.DB,scope)){
+    await runPushPage(env,scope,options);return;
+  }
   const now = options.now ?? Date.now;
   const startedAt = now();
   const lease = await claimSyncLease(env.DB, { ...scope, token: crypto.randomUUID(), leaseMs: 20_000 });

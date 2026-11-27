@@ -14,6 +14,12 @@ export async function pushFixture(){
   for(const source of ['', '/products','/fbs-postings','/fbo-postings','/fbp-postings']){
    const response=await f.app.request(env.APP_BASE_URL+'/api/companies/company/stores/store-a/sync'+source,{method:'POST',headers:{cookie:f.cookies.owner,origin:env.APP_BASE_URL,'content-type':'application/json'},body:JSON.stringify({enabled:true,expectedEpoch:0})},env as never);assert.equal(response.status,200,await response.clone().text());
   }
+  // Push tests exercise event-driven work; keep normal polling out of their request counts.
+  const future = Date.now() + 86_400_000;
+  await f.DB.batch([
+   f.DB.prepare("UPDATE store_sync_source SET due_at=? WHERE source IN ('products','fbs_postings','fbo_postings','fbp_postings')").bind(future),
+   f.DB.prepare("UPDATE product_sync_cursor SET due_at=? WHERE store_id='store-a'").bind(future),
+  ]);
   const prepared=await manage({operation:'prepare',expectedRevision:0,sellerId:'1'});assert.equal(prepared.status,200,await prepared.clone().text());const result=await prepared.json() as {push:{callbackUrl:string}};
   assert.equal((await callback(result.push.callbackUrl,{message_type:'TYPE_PING'})).status,200);
   const active=await manage({operation:'activate',expectedRevision:1});assert.equal(active.status,200,await active.clone().text());return result.push.callbackUrl;

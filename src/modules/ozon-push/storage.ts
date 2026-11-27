@@ -50,6 +50,12 @@ export async function pushCoordinatorRuntime(db:D1Database,scope:SyncScope):Prom
  const runtime=await db.prepare(`SELECT store.organization_id AS orgId,store.id AS storeId,MAX(MIN(${pushDue}),COALESCE(coordinator.blocked_until,0)) AS dueAt,coordinator.lease_until AS leaseUntil,coordinator.blocked_until AS blockedUntil ${pushJobFrom}
   WHERE store.id=? AND store.organization_id=? AND ${runnablePush} GROUP BY store.id`).bind(scope.storeId,scope.orgId).first<StoreCoordinatorRecord>();return {handled:true,runtime};
 }
+export async function hasRunnablePushJob(db:D1Database,scope:SyncScope):Promise<boolean>{
+ const now=Date.now();
+ return !!(await db.prepare(`SELECT 1 ${pushJobFrom}
+  WHERE event.organization_id=? AND event.store_id=? AND ${runnablePush} AND ${pushDue}<=? AND COALESCE(coordinator.blocked_until,0)<=? AND COALESCE(coordinator.lease_until,0)<=? LIMIT 1`)
+  .bind(scope.orgId,scope.storeId,now,now,now).first());
+}
 export async function claimPushJob(db:D1Database,scope:SyncScope):Promise<PushJob|null>{
  const token=crypto.randomUUID(),now=Date.now();
  const row=await db.prepare(`UPDATE ozon_push_event SET state='processing',lease_token=?,lease_until=? WHERE id=(SELECT event.id ${pushJobFrom}
