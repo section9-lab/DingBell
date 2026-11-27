@@ -78,7 +78,7 @@ export async function runSyncPage(env: SyncBindings & { DB: D1Database }, scope:
   }
   const now = options.now ?? Date.now;
   const startedAt = now();
-  const lease = await claimSyncLease(env.DB, { ...scope, token: crypto.randomUUID(), leaseMs: 20_000 });
+  const lease = await claimSyncLease(env.DB, { ...scope, token: crypto.randomUUID(), leaseMs: 60_000 });
   if (!lease) return;
   let stream = lease.source === 'products' ? 'product-list' : lease.source === 'fbs_postings' ? 'fbs-list' : lease.source === 'fbo_postings' ? 'fbo-list' :lease.source==='fbp_postings'?'fbp-list': 'discovery', failures = 0;
   try {

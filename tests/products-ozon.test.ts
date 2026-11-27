@@ -178,6 +178,11 @@ test('detail reads correlate requested IDs and preserve raw decimal prices and s
   }
 });
 
+test('a newly created product without a name keeps the rest of its facts instead of failing the batch', async () => {
+  const result = await readOzonProductDetails(credentials, { productIds: [listing.product_id] }, response({ items: [{ id: listing.product_id, offer_id: listing.offer_id }] }));
+  assert.equal(result.items[0]?.name, null);
+  assert.equal(result.items[0]?.offerId, listing.offer_id);
+});
 test('single-string primary and color images and object image entries are accepted', async () => {
   const primary = 'https://ir-20.ozone.ru/s3/two.jpg',
     color = 'https://ir-20.ozone.ru/s3/color.jpg',

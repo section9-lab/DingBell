@@ -12,7 +12,7 @@ export interface OzonProductListItem {
 export interface OzonProductDetails {
   id: string;
   offerId: string;
-  name: string;
+  name: string | null;
   sku: string | null;
   sources: { sku: string; source: string }[];
   price: string | null;
@@ -38,6 +38,7 @@ function text(value: unknown, maximum = 256): string {
   if (typeof value !== 'string' || !value || value.length > maximum) invalid();
   return value;
 }
+function optionalText(value: unknown, maximum = 256): string | null { return value === undefined || value === null || value === '' ? null : text(value, maximum); }
 function id(value: unknown): string {
   const result = text(value, 40);
   if (!decimalId.test(result)) invalid();
@@ -254,7 +255,7 @@ export async function readOzonProductDetails(
     return {
       id: productId,
       offerId: text(row.offer_id),
-      name: text(row.name, 4096),
+      name: optionalText(row.name, 4096),
       sku: optionalId(row.sku),
       sources: sources.map((item) => {
         const source = object(item);
