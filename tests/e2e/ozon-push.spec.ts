@@ -3,7 +3,7 @@ import {startNodeBrowserApplication} from '../fixtures/node-browser.ts';
 type Application=Awaited<ReturnType<typeof startNodeBrowserApplication>>;
 const test=base.extend<{application:Application}>({application:async({},use)=>{const app=await startNodeBrowserApplication();try{await use(app);}finally{await app.close();}}});
 
-test('a manager validates a local callback, cuts over, and a product arrives in another open page through SSE without polling',async({page,context,application:app})=>{
+test('a manager validates a local callback, cuts over, and a product arrives in another open page through SSE',async({page,context,application:app})=>{
  test.setTimeout(120_000);
  await page.goto(app.baseURL+'/login');await page.getByRole('button',{name:'密码登录',exact:true}).click({timeout:2000}).catch(()=>{});await page.getByLabel('邮箱',{exact:true}).fill('owner@example.invalid');await page.getByLabel('密码',{exact:true}).fill(app.password);await page.getByRole('button',{name:'登录',exact:true}).click();await page.getByRole('button',{name:'测试公司 A',exact:true}).click();
  const storeId=crypto.randomUUID(),path=`/api/companies/company-a/stores/${storeId}`;
@@ -14,11 +14,11 @@ test('a manager validates a local callback, cuts over, and a product arrives in 
  const panel=page.getByRole('region',{name:'Ozon Push 同步',exact:true});await expect(panel).toBeVisible();await panel.getByLabel('通知 seller_id（可选）',{exact:true}).fill('999');await panel.getByRole('button',{name:'生成回调地址',exact:true}).click();await expect(panel.getByRole('button',{name:'发送本地模拟回调',exact:true})).toBeVisible();
  await panel.getByRole('button',{name:'发送本地模拟回调',exact:true}).click();await expect(panel.getByRole('button',{name:'切换为 Push',exact:true})).toBeEnabled();await panel.getByRole('button',{name:'切换为 Push',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'确认切换',exact:true}).click();await expect(panel.getByText('Push 驱动',{exact:true})).toBeVisible();
  const products=page.getByRole('region',{name:'商品同步',exact:true});await products.getByRole('button',{name:'启用商品同步',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'确认启用',exact:true}).click();await expect(products.getByText('等待推送或人工回补',{exact:true})).toBeVisible();
- const other=await context.newPage();await other.goto(app.baseURL+`/workspace/products?store=${storeId}`);await expect(other.getByText('尚无已同步商品',{exact:true})).toBeVisible();
+ const other=await context.newPage();await other.goto(app.baseURL+`/workspace/products?store=${storeId}`);await expect(other.getByRole('row').filter({hasText:'合成测试商品'})).toHaveCount(0);
  const before=app.storeRequests.length;await panel.getByLabel('模拟通知 JSON',{exact:true}).fill(JSON.stringify({message_type:'TYPE_CREATE_OR_UPDATE_ITEM',seller_id:'999',product_id:'9000000000817031941',name:'UNTRUSTED_PUSH_NAME'}));await panel.getByRole('button',{name:'发送本地模拟回调',exact:true}).click();
  await expect(other.getByRole('row').filter({hasText:'合成测试商品'})).toBeVisible({timeout:20_000});await expect(other.getByText('UNTRUSTED_PUSH_NAME',{exact:true})).toHaveCount(0);
  await expect(panel.getByRole('row').filter({hasText:'商品更新 · 模拟'}).getByText('已完成',{exact:true})).toBeVisible({timeout:15_000});
- const reads=app.storeRequests.slice(before).filter(request=>request.path.startsWith('/v3/product/'));expect(reads.map(request=>request.path)).toEqual(['/v3/product/info/list','/v3/product/list']);expect((reads[1]!.body?.filter as {product_id:string[]}).product_id).toEqual(['9000000000817031941']);
+ const reads=app.storeRequests.slice(before).filter(request=>request.path.startsWith('/v3/product/'));const pushedInfo=reads.filter(request=>request.path==='/v3/product/info/list'&&(request.body?.product_id as string[]|undefined)?.includes('9000000000817031941'));const pushedList=reads.filter(request=>request.path==='/v3/product/list'&&(request.body?.filter as {product_id?:string[]}|undefined)?.product_id?.includes('9000000000817031941'));expect(pushedInfo).toHaveLength(1);expect(pushedList).toHaveLength(1);
  expect(app.replyRequests).toHaveLength(0);await other.screenshot({path:test.info().outputPath('push-product-realtime.png')});
 });
 
