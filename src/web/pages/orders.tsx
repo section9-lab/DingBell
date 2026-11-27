@@ -1,6 +1,6 @@
 import { workspaceRoutes } from '../lib/routes';
 import {useEffect,useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {keepPreviousData,useQuery} from '@tanstack/react-query';
 import {Link,useSearchParams} from 'react-router';
 import {RefreshCw,SlidersHorizontal} from 'lucide-react';
 import type {Company} from '../lib/api';
@@ -45,7 +45,7 @@ export function OrdersPage({company}:{company:Company}){
   const setPages=(next:string[]|((previous:string[])=>string[]))=>setPagination(previous=>({scope,pages:typeof next==='function'?next(previous.scope===scope?previous.pages:[]):next}));
   const stores=useQuery({queryKey:storesQueryKey(company.id),queryFn:({signal})=>readStores(company.id,0,signal)});
   useEffect(()=>{if(!storeId&&stores.data?.stores[0])setParams({store:stores.data.stores[0].id},{replace:true});},[storeId,stores.data,setParams]);
-  const postings=useQuery({queryKey:['commerce-order-postings',company.id,storeId,fulfillment,orderNumber,query,fromDate,toDate,cursor],queryFn:({signal})=>readOrderPostings(company.id,{storeId,fulfillment,orderNumber:orderNumber||undefined,query:query||undefined,fromDate:fromDate||undefined,toDate:toDate||undefined,cursor,limit:pageSize},signal),enabled:!!storeId});
+  const postings=useQuery({queryKey:['commerce-order-postings',company.id,storeId,fulfillment,orderNumber,query,fromDate,toDate,cursor],queryFn:({signal})=>readOrderPostings(company.id,{storeId,fulfillment,orderNumber:orderNumber||undefined,query:query||undefined,fromDate:fromDate||undefined,toDate:toDate||undefined,cursor,limit:pageSize},signal),enabled:!!storeId,placeholderData:keepPreviousData});
   const detail=useQuery({queryKey:['commerce-order-posting',company.id,storeId,postingType,postingNumber],queryFn:({signal})=>readOrderPosting(company.id,storeId,postingType,postingNumber,signal),enabled:!!storeId&&!!postingNumber});
   function apply(changes:Partial<FilterState&{posting:string;type:FulfillmentType}>,options?:{replace?:boolean}){
     const next={store:storeId,fulfillment,order:orderNumber,query,fromDate,toDate,...changes},search=new URLSearchParams();

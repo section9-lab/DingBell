@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   ChevronLeft,
   ChevronRight,
@@ -149,6 +149,7 @@ export function MessagesPage({
   });
   const conversations = useQuery({
     queryKey: ['conversations', company.id, storeId, search, queue, state, cursor, revision],
+    placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       readConversations(
         company.id,

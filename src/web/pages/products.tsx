@@ -1,6 +1,6 @@
 import { workspaceRoutes } from '../lib/routes';
 import {useEffect,useState} from 'react';
-import {useQuery} from '@tanstack/react-query';
+import {keepPreviousData,useQuery} from '@tanstack/react-query';
 import {Link,useSearchParams} from 'react-router';
 import {RefreshCw,SlidersHorizontal} from 'lucide-react';
 import type {Company} from '../lib/api';
@@ -45,7 +45,7 @@ export function ProductsPage({company}:{company:Company}){
   const canEdit=canRecordSourcing(company.role);
   const stores=useQuery({queryKey:storesQueryKey(company.id),queryFn:({signal})=>readStores(company.id,0,signal)});
   useEffect(()=>{if(!storeId&&stores.data?.stores[0])setParams({store:stores.data.stores[0].id},{replace:true});},[storeId,stores.data,setParams]);
-  const products=useQuery({queryKey:['commerce-products',company.id,storeId,cursor,JSON.stringify(filters)],queryFn:({signal})=>readCommerceProducts(company.id,{storeId,cursor,limit:25,filters},signal),enabled:!!storeId});
+  const products=useQuery({queryKey:['commerce-products',company.id,storeId,cursor,JSON.stringify(filters)],queryFn:({signal})=>readCommerceProducts(company.id,{storeId,cursor,limit:25,filters},signal),enabled:!!storeId,placeholderData:keepPreviousData});
   const detail=useQuery({queryKey:['commerce-product',company.id,storeId,productId],queryFn:({signal})=>readCommerceProduct(company.id,storeId,productId,signal),enabled:!!storeId&&!!productId});
   const selectStore=(id:string)=>{setPages([]);setEditing(null);setParams(id?{store:id}:{});};const selectProduct=(id:string)=>setParams({store:storeId,...(id?{product:id}:{})});
   const applyFilters=()=>{

@@ -1,6 +1,6 @@
 import { canManageCompany } from '../lib/roles';
 import { useCallback, useEffect, useState } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { BookOpen, Plus } from 'lucide-react';
 import type { KnowledgeFilters } from '../../shared/knowledge';
@@ -30,7 +30,7 @@ export function KnowledgePage({ company, refresh }: { company: Company; refresh:
   const { setDirty, confirmExit: navigate } = useWorkspaceExit();
   const management = canManageCompany(company.role), selectedId = newId ?? search.get('document');
   const importing = ['products', 'files'].includes(search.get('import') ?? '') ? search.get('import') : null;
-  const list = useQuery({ queryKey: ['knowledge', company.id, filters, after], queryFn: ({ signal }) => readKnowledgeList(company.id, filters, after, signal), enabled: management });
+  const list = useQuery({ queryKey: ['knowledge', company.id, filters, after], queryFn: ({ signal }) => readKnowledgeList(company.id, filters, after, signal), enabled: management, placeholderData: keepPreviousData });
   const stores = useInfiniteQuery({ queryKey: storesInfiniteQueryKey(company.id), queryFn: ({ pageParam, signal }) => readStores(company.id, pageParam, signal),
     initialPageParam: 0, getNextPageParam: page => page.nextOffset ?? undefined, enabled: management });
   const storeRows = stores.data?.pages.flatMap(page => page.stores) ?? [];
