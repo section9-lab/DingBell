@@ -31,7 +31,7 @@ test('untrusted response scope, original version and waiting authority cannot be
 test('invalid identities and attempts to supply server authority fail before any request',async t=>{
  assert.equal(typeof api.resumeAiReception,'function');const mock=t.mock.method(globalThis,'fetch',async()=>Response.json(result));
  for(const value of [undefined,null,{}]){await assert.rejects(api.resumeAiReception!('company','conversation','member',value),{code:'INVALID_REQUEST'});await assert.rejects(api.readAiResumption!('company','conversation','member',value),{code:'INVALID_REQUEST'});}
- for(const change of [{commandId:'invalid'},{expectedVersion:-1},{expectedVersion:0.1},{expectedVersion:Number.MAX_SAFE_INTEGER},{previousRunId:crypto.randomUUID()},{messageId:'old'},{budgetId:'chosen'}])
+ for(const change of [{commandId:'invalid'},{expectedVersion:-1},{expectedVersion:0.1},{expectedVersion:Number.MAX_SAFE_INTEGER},{previousRunId:crypto.randomUUID()},{messageId:'old'}])
   await assert.rejects(api.resumeAiReception!('company','conversation','member',{...command,...change}),{code:'INVALID_REQUEST'});
  for(const bad of ['',' x','x ','x'.repeat(257),'\ud800','x\u0000'])for(const args of [[bad,'conversation','member'],['company',bad,'member'],['company','conversation',bad]])
   await assert.rejects(api.readAiReception!(...args),{code:'INVALID_REQUEST'});

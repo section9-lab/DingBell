@@ -71,7 +71,24 @@ class SqliteStatement implements D1PreparedStatement {
 /** Repository migrations are immutable; changed applied SQL fails closed. */
 export async function migrateSqlite(database: SqliteDatabase, directory: string) {
   database.sqlite.exec('CREATE TABLE IF NOT EXISTS dingbell_migrations (name TEXT PRIMARY KEY, sha256 TEXT NOT NULL)');
-  for (const name of (await readdir(directory)).filter(name => /^\d+_[a-z0-9_]+\.sql$/.test(name)).sort()) {
+  const files = (await readdir(directory)).filter(name => /^\d+_[a-z0-9_]+\.sql$/.test(name)).sort();
+  const baseline = files.filter(name => name.startsWith('0000_baseline_'));
+  const applied = database.sqlite.prepare('SELECT COUNT(*) AS n FROM dingbell_migrations').get() as { n: number };
+  const baselineApplied = baseline.length
+    ? (database.sqlite.prepare(`SELECT COUNT(*) AS n FROM dingbell_migrations WHERE name IN (${baseline.map(() => '?').join(',')})`).get(...baseline) as { n: number }).n
+    : 0;
+  // Local installs created before the squash keep their data and adopt the baseline ledger.
+  if (baseline.length && applied.n > 0 && baselineApplied === 0) {
+    database.sqlite.exec('BEGIN IMMEDIATE');
+    try {
+      for (const name of baseline) {
+        const sql = await readFile(join(directory, name), 'utf8');
+        database.sqlite.prepare('INSERT INTO dingbell_migrations VALUES(?,?)').run(name, createHash('sha256').update(sql).digest('hex'));
+      }
+      database.sqlite.exec('COMMIT');
+    } catch (error) { database.sqlite.exec('ROLLBACK'); throw error; }
+  }
+  for (const name of files) {
     const sql = await readFile(join(directory, name), 'utf8'), hash = createHash('sha256').update(sql).digest('hex');
     const previous = database.sqlite.prepare('SELECT sha256 FROM dingbell_migrations WHERE name=?').get(name);
     if (previous) { if (previous.sha256 !== hash) throw new Error(`Applied migration changed: ${name}`); continue; }

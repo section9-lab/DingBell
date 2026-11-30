@@ -11,7 +11,7 @@ const capability = (source: SyncSource) => source === 'chat' ? 'chats_read' : so
   : source === 'fbs_postings' ? 'orders_fbs_read' : source === 'fbo_postings' ? 'orders_fbo_read' : 'orders_fbp_read';
 const capabilitySchema = v.array(v.strictObject({ code: v.string(), status: v.string() }));
 const orderSeed = (source: SyncSource) => source === 'fbs_postings' ? prepareFbsSyncSeed : source === 'fbo_postings' ? prepareFboSyncSeed : prepareFbpSyncSeed;
-const orderWindow = (source: SyncSource) => source === 'fbs_postings' ? 'fbs_sync_window' : source === 'fbo_postings' ? 'fbo_sync_window' : 'fbp_sync_window';
+const orderWindow = () => 'posting_sync_window';
 const nowValue = () => Date.now();
 
 type Dependencies = { wake?: (env: SyncBindings, scope: SyncScope) => Promise<void>; now?: () => number; force?: boolean };
@@ -67,10 +67,10 @@ export async function bootstrapStoreSync(env: SyncBindings, scope: SyncScope, de
       if (!seeded) await db.batch(prepareProductSyncSeed(db, scope, epoch, { sql: '1', values: [] }));
       else await db.prepare('UPDATE product_sync_cursor SET due_at=? WHERE store_id=? AND organization_id=?').bind(now, scope.storeId, scope.orgId).run();
     } else {
-      const table = orderWindow(source);
-      const seeded = await db.prepare(`SELECT 1 FROM ${table} WHERE store_id=? AND organization_id=?`).bind(scope.storeId, scope.orgId).first();
+      const table = orderWindow();
+      const seeded = await db.prepare(`SELECT 1 FROM ${table} WHERE store_id=? AND organization_id=? AND source=?`).bind(scope.storeId, scope.orgId, source).first();
       if (!seeded) await db.batch(orderSeed(source)(db, scope, epoch, { sql: '1', values: [] }));
-      else await db.prepare(`UPDATE ${table} SET due_at=? WHERE store_id=? AND organization_id=?`).bind(now, scope.storeId, scope.orgId).run();
+      else await db.prepare(`UPDATE ${table} SET due_at=? WHERE store_id=? AND organization_id=? AND source=?`).bind(now, scope.storeId, scope.orgId, source).run();
     }
   }
   try { await (deps.wake ?? wakeStoreSync)(env, scope); }

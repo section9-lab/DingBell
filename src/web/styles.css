@@ -57,7 +57,6 @@
     --color-brand-hover: var(--brand-hover);
     --color-brand-foreground: var(--brand-foreground);
     --color-brand-mark: var(--brand-mark);
-    --color-brand-mark-accent: var(--brand-mark-accent);
     --shadow-card: 0 1px 2px rgb(0 0 0 / 0.03), 0 2px 8px rgb(0 0 0 / 0.03);
     --shadow-float: 0 12px 28px rgb(0 0 0 / 0.14), 0 2px 6px rgb(0 0 0 / 0.06);
     --shadow-pill: 0 6px 20px rgb(0 0 0 / 0.07), 0 1px 3px rgb(0 0 0 / 0.05);
@@ -75,8 +74,7 @@
     --brand: #1c1c1c;
     --brand-hover: #333333;
     --brand-foreground: #ffffff;
-    --brand-mark: #1c1c1c;
-    --brand-mark-accent: #d9cfbd;
+    --brand-mark: #E56B1F;
 
     --background: #fbfbfa;
     --foreground: #1c1c1c;
@@ -223,7 +221,8 @@
     flex-direction: column;
     align-items: center;
     gap: 6px;
-    padding: 12px 0;
+    /* Leave room for macOS traffic lights now that the native title bar is hidden. */
+    padding: 36px 0 12px;
     overflow: visible;
     }
   .workspace {

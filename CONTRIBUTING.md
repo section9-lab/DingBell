@@ -7,13 +7,13 @@ DingBell is licensed under [MIT](LICENSE). Contributions are provided under the 
 Use the validated Node.js 24 line (currently 24.22.x; the minimum is recorded in `package.json`). From a clean checkout:
 
 ```sh
-npm ci
-npm run setup:runtimes
+pnpm install --frozen-lockfile
+pnpm run setup:runtimes
 cp .dev.vars.example .dev.vars
 # Set a new BETTER_AUTH_SECRET and APP_BASE_URL only in .dev.vars.
-npm run db:migrate:local
-npm run check
-npm run dev
+pnpm run db:migrate:local
+pnpm run check
+pnpm run dev
 ```
 
 Never commit `.dev`, `.dev.vars`, provider keys, Cloudflare credentials, customer exports, production D1 data, screenshots containing customer content, or `test-results` from non-synthetic environments.
@@ -30,18 +30,19 @@ Never commit `.dev`, `.dev.vars`, provider keys, Cloudflare credentials, custome
 
 ## Project layout and package boundaries
 
-The application lives in `src/`. `packages/agent-runtime`, `deploy/cloudflare`, `deploy/vercel` and the probes are separately installed npm targets with their own lockfiles. Do not import another target's files through a `node_modules` path; add an explicit bridge module instead. The Pi runtime packages must stay on the same exact version across the three runtime targets. See [repository package and runtime boundaries](docs/18-monorepo.md).
+The application lives in `src/`. `packages/agent-runtime`, `deploy/cloudflare`, `deploy/vercel` and the probes are separately installed pnpm targets with their own lockfiles. Do not import another target's files through a `node_modules` path; add an explicit bridge module instead. The Pi runtime packages must stay on the same exact version across the three runtime targets. See [repository package and runtime boundaries](docs/18-monorepo.md).
 
 ## Required checks
 
 ```sh
-npm run lint
-npm run check
-npx playwright install chromium
-npm run test:web:portable
+pnpm run format
+pnpm run lint
+pnpm run check
+pnpm exec playwright install chromium
+pnpm run test:web:portable
 ```
 
-`lint` runs Biome in lint-only mode; formatting is intentionally not enforced so reviews are not buried in reflow. Keep new code readable, avoid unused imports and variables, and give every interactive element a valid role when using `aria-label`.
+Biome handles formatting and fast coarse checks. ESLint uses `@interlace/eslint-devkit` project rules (tenant scope, adapter boundaries, bounded JSON SQL, no console.log/ts-ignore in app code). Warnings are advisory; errors must be fixed before review. See [Lint 与规则持续迭代](docs/23-lint-iteration.md).
 
 `check` includes platform typechecks, full unit/module tests, native portable builds/execution tests, build-isolation checks and lint/dependency/license release checks. Run additional affected native suites when changing their contracts. Historical `test:web` scenarios must be migrated to current contracts, not silently deleted or represented as passing portable release checks. See [hardening boundaries](docs/16-production-hardening.md). Local synthetic tests do not establish real Ozon delivery, model quality, supplier billing or cloud capacity.
 

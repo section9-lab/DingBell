@@ -12,7 +12,7 @@ export function artifactGate(options:{cloudflare?:boolean}={}):Plugin {
     const versions:Record<string,{version:string;copies:number}>={};
     for(const name of ['pi-ai','pi-durable','chord']){
       const marker='/node_modules/@earendil-works/'+name+'/',paths=new Set(modules.filter(id=>id.includes(marker)).map(id=>id.slice(0,id.indexOf(marker))+marker.slice(0,-1)));
-      if(paths.size!==1)throw new Error(`Expected one ${name} runtime copy, observed ${paths.size}.`);
+      if (paths.size !== 1) throw new Error(`Expected one ${name} runtime copy, observed ${paths.size}: ${[...paths].sort().join(', ')}`);
       const version=(JSON.parse(readFileSync([...paths][0]+'/package.json','utf8')) as {version:string}).version;
       const expected=pinnedRuntimeVersions[`@earendil-works/${name}`];
       if(!expected)throw new Error(`Missing pinned ${name} runtime version.`);

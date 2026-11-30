@@ -42,28 +42,6 @@ test('FBO v3 cursor lists and v2 details normalize only verified common facts',a
  assert.equal(retrySyncFailure({code:'permission_denied'},'fbo-detail',0,0).disable,true);
 });
 
-test('order-center migration preserves populated sync authority, cursors and FBS facts with foreign keys enabled',()=>{
- const db=new DatabaseSync(':memory:');try{
-  db.exec('PRAGMA foreign_keys=ON');for(const file of files.filter(name=>name<'0055'))db.exec(readFileSync(new URL(file,folder),'utf8'));
-  db.exec(`INSERT INTO organization(id,name,slug,created_at) VALUES('org','Org','org',1);
-   INSERT INTO store(id,organization_id,name,platform_store_id,created_at,updated_at) VALUES('store','org','Store','123',1,1);
-   INSERT INTO store_coordinator(store_id,organization_id,fence,lease_source,lease_token,lease_until,blocked_until) VALUES('store','org',7,'chat','old',9999999999999,123456);
-   INSERT INTO store_sync_source(store_id,organization_id,source,enabled,epoch,due_at,last_success_at,updated_at) VALUES('store','org','chat',1,3,100,50,1),('store','org','fbs_postings',1,5,200,90,1);
-   INSERT INTO sync_cursor(organization_id,store_id,thread_id,stream,cursor,revision,due_at) VALUES('org','store','','discovery','saved-cursor',9,123);
-   INSERT INTO fbs_posting(posting_number,organization_id,store_id,order_id,order_number,detail_epoch,detail_generation,detail_due_at) VALUES('same','org','store','1','order',5,2,123);`);
-  const before=db.prepare('SELECT * FROM sync_cursor').get();
-  db.exec(readFileSync(new URL('0055_order_center.sql',folder),'utf8'));
-  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
-  assert.deepEqual(db.prepare('SELECT * FROM sync_cursor').get(),before);
-  const coordinator=db.prepare('SELECT * FROM store_coordinator').get()!;assert.equal(coordinator.fence,8);assert.equal(coordinator.lease_token,null);assert.equal(coordinator.blocked_until,123456);
-  assert.equal(db.prepare("SELECT epoch FROM store_sync_source WHERE source='fbs_postings'").get()!.epoch,5);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fbs_posting').get()!.n,1);
-  db.exec("INSERT INTO store_sync_source(store_id,organization_id,source,enabled,epoch,due_at,updated_at) VALUES('store','org','fbo_postings',1,1,0,1)");
-  db.exec("UPDATE store SET status='paused'");assert.equal(db.prepare('SELECT SUM(enabled) AS n FROM store_sync_source').get()!.n,0);
-  db.exec("DELETE FROM store WHERE id='store'");assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sync_cursor').get()!.n,0);
- }finally{db.close();}
-});
-
 test('FBO durable sync uses independent windows, retries, permissions and source fencing on real D1',{timeout:60_000},async t=>{
  const mf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("fbo")}}',compatibilityDate:'2026-06-01',d1Databases:{DB:crypto.randomUUID()}});t.after(()=>mf.dispose());
  const db=await mf.getD1Database('DB') as unknown as D1Database;

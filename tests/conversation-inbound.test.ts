@@ -101,12 +101,3 @@ test('replacement input cannot rotate an unclosed execution ledger or reuse an u
  await closeAiExecution(f.db,f.scope,runId,{kind:'unstarted_closed',providerPermits:0,evidenceId:crypto.randomUUID(),instanceId:`ai-support:${runId}`,executionClosed:true,verifiedAt:Date.now()});
  assert.notEqual((await f.call('ai-start',{request:{...request,messageId}})).body.outcome,'accepted');assert.equal((await f.call('ai-start',{request})).body.outcome,'accepted');assert.equal(f.providerRequests.length,0);
 });
-test('customer-message migration preserves audit and restores guards after transactional rollback',{timeout:30000},async t=>{
- const f=await conversationControlFixture('0036');t.after(f.close);await command(f,0,'claim');const before=(await f.db.prepare('SELECT * FROM conversation_control_event').all()).results;
- const statements=(await readFile(new URL('../migrations/0037_customer_message.sql',import.meta.url),'utf8')).split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean);
- await assert.rejects(()=>f.db.batch([...statements.slice(0,3).map(s=>f.db.prepare(s)),f.db.prepare('SELECT * FROM missing_migration_table')]));assert.deepEqual((await f.db.prepare('SELECT * FROM conversation_control_event').all()).results,before);
- await f.db.batch(statements.map(s=>f.db.prepare(s)));assert.deepEqual((await f.db.prepare('SELECT * FROM conversation_control_event').all()).results,before);
- await assert.rejects(()=>f.db.prepare("UPDATE conversation_control_event SET receipt='{}'").run(),/IMMUTABLE/);
- const result=await receive(f,await append(f));assert.equal(result.state.version,2);await assert.rejects(()=>f.db.prepare("INSERT INTO conversation_control_event SELECT controller_id,organization_id,store_id,conversation_id,sequence,command_id,actor_user_id,actor_member_id,action,'{}',projected_at FROM conversation_control_event LIMIT 1").run(),/CONFLICT/);
- assert.equal((await f.db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
-});

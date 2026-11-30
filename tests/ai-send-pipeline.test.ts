@@ -86,10 +86,10 @@ test('AI delivery does not borrow a merchant employee identity or session',{time
  assert.deepEqual(audit,{actor_user_id:null,actor_member_id:null});
 });
 
-test('original scope, policy, input, source, channel and budget authority are rechecked before AI enqueue',{timeout:120000},async()=>{
+test('original scope, policy, input, source and channel authority are rechecked before AI enqueue',{timeout:120000},async()=>{
  const changes:[string,(x:Fixture)=>Promise<unknown>][]=[
   ['takeover',x=>x.takeover()],['new input',x=>x.f.db.prepare("UPDATE conversation SET message_sequence=message_sequence+1 WHERE id='conv'").run()],
-  ['policy',x=>x.f.db.prepare('UPDATE reply_policy SET enabled=0').run()],['budget',x=>x.f.db.prepare('UPDATE ai_budget SET enabled=0').run()],
+  ['policy',x=>x.f.db.prepare('UPDATE reply_policy SET enabled=0').run()],
   ['source',x=>withdrawKnowledge(x.f.db,x.actor,x.documentId,2)],['capability',x=>x.f.db.prepare("UPDATE store SET capabilities='[]' WHERE id='store'").run()],
   ['store outbound',x=>x.f.db.prepare("UPDATE store SET outbound_enabled=0 WHERE id='store'").run()],
   ['credential',x=>x.f.db.prepare("UPDATE store SET credential_version=2 WHERE id='store'").run()],

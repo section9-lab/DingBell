@@ -1,4 +1,5 @@
 import { NOW_MS } from '../../platform/database/sql.ts';
+import { localMode } from '../../platform/local.ts';
 import {readEndpoint} from '../ozon-push/storage.ts';
 import {runPushPage} from '../ozon-push/worker.ts';
 import {hasRunnablePushJob} from '../ozon-push/storage.ts';
@@ -17,18 +18,22 @@ import { isBuyerChatType, messageDirection } from '../ozon/chat-type.ts';
 // Preserve the existing public entry points for callers and tests.
 export { historyDueIn, retrySyncFailure } from './policy.ts';
 
-/** Timer discovery is opt-in: one pass re-reads every buyer chat in the store. */
-export function pollingEnabled(env: Pick<SyncBindings,'SYNC_DISCOVERY_INTERVAL_MS'>): boolean {
+/** Timer discovery is opt-in on hosted deployments, but always on for local installs. */
+export function pollingEnabled(env: Pick<SyncBindings,'SYNC_DISCOVERY_INTERVAL_MS'|'DINGBELL_LOCAL_MODE'>): boolean {
+  if (localMode(env)) return true;
   const configured = Number(env.SYNC_DISCOVERY_INTERVAL_MS);
   return Number.isFinite(configured) && configured >= 60_000;
 }
 
 /**
- * Clamp the deployment cadence to 1 minute .. 1 hour. When timer discovery is off the cursor is
- * parked a day out instead of becoming due immediately, so nothing re-reads the chat list.
+ * Clamp the deployment cadence to 1 minute .. 1 hour. Local installs use a
+ * 1-minute sweep; when timer discovery is off the cursor is parked a day out
+ * instead of becoming due immediately, so nothing re-reads the chat list.
  */
 export const DISCOVERY_DISABLED_MS = 86_400_000;
-export function discoveryInterval(env: Pick<SyncBindings,'SYNC_DISCOVERY_INTERVAL_MS'>): number {
+export const LOCAL_DISCOVERY_MS = 60_000;
+export function discoveryInterval(env: Pick<SyncBindings,'SYNC_DISCOVERY_INTERVAL_MS'|'DINGBELL_LOCAL_MODE'>): number {
+  if (localMode(env)) return LOCAL_DISCOVERY_MS;
   return pollingEnabled(env) ? Math.min(3_600_000, Number(env.SYNC_DISCOVERY_INTERVAL_MS)) : DISCOVERY_DISABLED_MS;
 }
 
@@ -159,10 +164,17 @@ export async function runSyncPage(env: SyncBindings & { DB: D1Database }, scope:
       const humans=messages.filter(message=>message.direction==='inbound'||message.direction==='outbound');
       const canonicalHead=direction==='Backward'&&cursor.cursor===null?{canonicalHead:humans[0]?.platformMessageId??null}
         :direction==='Forward'&&page.hasNext?{canonicalHead:null}:direction==='Forward'&&humans.length?{canonicalHead:humans.at(-1)!.platformMessageId}:{};
-      await commitSyncPage(env.DB, lease, { cursor, nextCursor,...canonicalHead,
+      const saved = await commitSyncPage(env.DB, lease, { cursor, nextCursor,...canonicalHead,
         nextDueAt: now() + historyDueIn(!bootstrapSnapshot && page.hasNext, messages.length), completed: cursor.stream === 'backfill' && !page.hasNext,
         continuing: !bootstrapSnapshot && page.hasNext, messages, bootstrapSnapshot,
         ...(bootstrapSnapshot && page.hasNext ? { restartBackfill: { cursor: oldestOrNext! } } : {}) });
+      // No webhook exists in local installs: a genuinely new inbound message is the
+      // trigger. Ingest marks it pending in the same transaction, so waking the
+      // durable outbox here cannot lose it between this commit and the next tick.
+      if (saved && cursor.stream === 'incremental' && !bootstrapSnapshot
+        && messages.some(message => message.liveObserved && message.direction === 'inbound' && message.platformMessageId !== cursor.cursor)) {
+        try { options.onCommittedLive?.(scope); } catch { /* the scheduled repair path owns delivery retries */ }
+      }
     }
   } catch (error) {
     const failure = error instanceof OzonReadError ? error : { code: error instanceof CredentialError ? 'credentials_unavailable' : error instanceof Error && error.message === 'cursor_stalled' ? 'cursor_stalled' : 'sync_failed' };

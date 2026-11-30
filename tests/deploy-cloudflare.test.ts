@@ -52,7 +52,7 @@ test('a build older than any bundled source file cannot be deployed', async t =>
   await assertBuildFresh({ root, configPath, config: { main: 'index.js' } });
   await write(join(root, 'src/web/app.tsx'), builtAt + 1_000);
   await assert.rejects(assertBuildFresh({ root, configPath, config: { main: 'index.js' } }),
-    /src\/web\/app\.tsx is newer than the build.*npm run build/);
+    /src\/web\/app\.tsx is newer than the build.*pnpm run build/);
 });
 
 test('tests, dependencies and unrelated directories do not force a rebuild', async t => {

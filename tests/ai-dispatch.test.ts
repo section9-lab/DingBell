@@ -125,17 +125,6 @@ test('overdue dispatches return to humans without starting any model, and reserv
   }finally{await f.close();}
  }
 });
-test('0040 preserves prior audit rows and guards, rolls back failures and never backfills processed input',{timeout:30000},async t=>{
- await api();const f=await conversationControlFixture('0039');t.after(f.close);assert.equal((await f.call('execute',{command:{commandId:'before-dispatch-upgrade',expectedVersion:0,action:'claim'}})).body.outcome,'accepted');
- await f.db.batch([
-  f.db.prepare("INSERT INTO message(id,organization_id,store_id,conversation_id,platform_message_id,sender_type,direction,content,is_image,is_read,event_at,received_at,ingest_mode) VALUES('old-input','org','store','conv','old-input','Customer','inbound','[\"Вопрос\"]',0,0,1,1,'incremental')"),
-  f.db.prepare("INSERT INTO ingest_event(id,organization_id,store_id,conversation_id,message_id,state,live_observed_at,trace_id,created_at,processed_at,delivery_outcome) VALUES('old-event','org','store','conv','old-input','pending',1,'synthetic',1,2,'accepted')"),
- ]);
- const rows=async()=>(await f.db.prepare('SELECT * FROM conversation_control_event').all()).results,guards=async()=>(await f.db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' ORDER BY name").all()).results,before=await rows(),beforeGuards=await guards();
- const statements=(await readFile(new URL('../migrations/0040_ai_dispatch.sql',import.meta.url),'utf8')).split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean);
- await assert.rejects(()=>f.db.batch([...statements.map(s=>f.db.prepare(s)),f.db.prepare('SELECT * FROM missing_dispatch_upgrade_table')]));assert.deepEqual(await rows(),before);assert.deepEqual(await guards(),beforeGuards);assert.equal(await f.db.prepare("SELECT count(*) n FROM sqlite_master WHERE name='ai_dispatch'").first('n'),0);
- await f.db.batch(statements.map(s=>f.db.prepare(s)));assert.deepEqual(await rows(),before);assert.deepEqual(await guards(),beforeGuards);assert.equal(await f.db.prepare('SELECT processed_at FROM ingest_event').first('processed_at'),2);assert.equal(await f.db.prepare('SELECT count(*) n FROM ai_dispatch').first('n'),0);assert.equal((await f.db.prepare('PRAGMA foreign_key_check').all()).results.length,0);await assert.rejects(()=>f.db.prepare("UPDATE conversation_control_event SET receipt='{}'").run(),/IMMUTABLE/);
-});
 test('a new input is queued for AI by the delivery consumer before any model runs',{timeout:30000},async t=>{
  const m=await api(),f=await fixture();t.after(f.close);const actor={...f.actor(),expectedMemberId:'owner-member'};
  assert.equal((await f.call('ai-listen',{actor,request:{commandId:crypto.randomUUID(),expectedVersion:0,previousRunId:null}})).body.outcome,'accepted');

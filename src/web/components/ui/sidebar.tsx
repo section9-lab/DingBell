@@ -196,7 +196,7 @@ function Sidebar({
         >
           <SheetHeader className="sr-only">
             <SheetTitle>工作区导航</SheetTitle>
-            <SheetDescription>切换公司或查看工作区功能。</SheetDescription>
+            <SheetDescription>查看工作区功能。</SheetDescription>
           </SheetHeader>
           <div className="flex h-full w-full flex-col">{children}</div>
         </SheetContent>

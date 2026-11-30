@@ -7,7 +7,7 @@
 3. Export/backup D1 and separately retain Worker secrets, credential key versions, Durable Object/Workflow/R2 inventories and external reconciliation checkpoints. D1 Time Travel alone is not a complete system backup.
 4. Record the deployed Worker version, D1 migration list, Durable Object migration tags, bindings, compatibility date and scheduled triggers.
 5. Restore the backup into an isolated installation and run representative reads before touching production.
-6. Build from the locked dependency graph with the validated Node 24 line (currently 24.22.x) and run `npm run check` plus affected integration/browser tests.
+6. Build from the locked dependency graph with the validated Node 24 line (currently 24.22.x) and run `pnpm run check` plus affected integration/browser tests.
 
 Never place customer data, database exports or secrets in this repository or CI artifacts without an approved protected retention policy.
 
@@ -16,11 +16,11 @@ Never place customer data, database exports or secrets in this repository or CI 
 DingBell migrations are forward, ordered files. Apply D1 migrations before a Worker that reads new schema. Then deploy the generated Worker containing append-only Durable Object migration tags. Finally verify read-only paths before selectively restoring external switches.
 
 ```sh
-npm run build
-npx wrangler d1 migrations list DB --remote --config dist/dingbell/wrangler.json
-npm run deploy:cloudflare
+pnpm run build
+pnpm exec wrangler d1 migrations list DB --remote --config dist/dingbell/wrangler.json
+pnpm run deploy:cloudflare
 # Only after quiescing legacy work, backing up and reviewing the inventory:
-# npm run deploy:cloudflare -- --archive-retired
+# pnpm run deploy:cloudflare -- --archive-retired
 ```
 
 For each step, capture the command, UTC time, commit, target account/database, sanitized result and reviewer. Do not automatically retry an uncertain deployment or migration without rereading its state.

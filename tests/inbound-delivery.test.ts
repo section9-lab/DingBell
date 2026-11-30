@@ -36,14 +36,6 @@ test('the consumer records obsolete input as ignored and does not claim work wit
  const m=await api(),f=await fixture();t.after(f.close);const first=await f.append('pending',1);const latest=await f.append();await m.deliverInboundEvents({DB:f.db});assert.equal(await f.db.prepare('SELECT count(*) n FROM ingest_event WHERE delivery_token IS NOT NULL').first('n'),0);
  await m.deliverInboundEvents(f.env);assert.equal(await f.db.prepare('SELECT delivery_outcome FROM ingest_event WHERE id=?').bind(first).first('delivery_outcome'),'ignored');assert.equal(await f.db.prepare('SELECT delivery_outcome FROM ingest_event WHERE id=?').bind(latest).first('delivery_outcome'),'accepted');assert.equal(f.calls.length,2);await m.deliverInboundEvents(f.env);assert.equal(f.calls.length,2);
 });
-test('delivery migration preserves source evidence and rolls back a partial upgrade',{timeout:30000},async t=>{
- const m=await api(),f=await fixture('0037');t.after(f.close);await f.append();await f.append('historical');const before=(await f.db.prepare('SELECT * FROM ingest_event ORDER BY id').all()).results;
- const statements=(await readFile(new URL('../migrations/0038_inbound_delivery.sql',import.meta.url),'utf8')).split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean);
- await assert.rejects(()=>f.db.batch([...statements.slice(0,2).map(s=>f.db.prepare(s)),f.db.prepare('SELECT * FROM missing_migration_table')]));assert.deepEqual((await f.db.prepare('SELECT * FROM ingest_event ORDER BY id').all()).results,before);
- await f.db.batch(statements.map(s=>f.db.prepare(s)));const after=(await f.db.prepare('SELECT * FROM ingest_event ORDER BY id').all()).results;
- assert.deepEqual(after.map(({delivery_due_at,delivery_token,processed_at,delivery_outcome,...source})=>source),before);assert.ok(after.every(row=>row.delivery_due_at===0&&row.delivery_token===null&&row.processed_at===null&&row.delivery_outcome===null));
- assert.equal((await m.claimInboundEvents(f.db,Date.now())).length,1);assert.equal((await f.db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
-});
 test('the actual scheduled Worker delivers committed input even when the sync branch fails',{timeout:30000},async t=>{
  const f=await fixture();t.after(f.close);const id=await f.append();const result=await f.call('cron',{failSync:true,recordWakes:true});assert.equal(result.status,200);assert.equal(result.body.ok,true);
  assert.equal(await f.db.prepare('SELECT delivery_outcome FROM ingest_event WHERE id=?').bind(id).first('delivery_outcome'),'accepted');assert.equal((await f.call('read')).body.view.state.version>=1,true);

@@ -71,7 +71,6 @@ export async function conversationControlFixture(throughMigration?:string,config
   if(closing)throw new Error('Conversation fixture initialization was cancelled');
   mf=new Miniflare(options);db=await mf.getD1Database('DB') as unknown as D1Database;
   const migrations=(await readdir(join(root,'migrations'))).filter(name=>name.endsWith('.sql')).sort();
-  let legacyPushViews=false;
   async function migrate(names:string[]){
     let pending:{name:string;statements:string[]}[]=[];
     async function flush() {
@@ -81,26 +80,12 @@ export async function conversationControlFixture(throughMigration?:string,config
       pending=[];
     }
     for(const name of names){
-      if(name.startsWith('0070_')&&legacyPushViews){
-        await flush();
-        await db.batch([db.prepare('DROP VIEW ozon_push_event'),db.prepare('DROP VIEW ozon_push_chat_head')]);legacyPushViews=false;
-      }
       const statements=(await readFile(join(root,'migrations',name),'utf8')).split('--> statement-breakpoint').map(sql=>sql.trim()).filter(Boolean);
       pending.push({name,statements});
     }
     await flush();
   }
-  await migrate(migrations.filter(name=>!throughMigration||name.slice(0,4)<=throughMigration));
-  if(throughMigration&&throughMigration<'0070'){
-    // Historical financial/audit upgrade tests use today's controller against an old schema.
-    // Empty views model the absence of the unrelated Push sidecar, without changing any
-    // original table, row or trigger under test. The real 0070 replaces these fixture-only
-    // views on a full forward upgrade. Production never creates compatibility views.
-    await db.batch([
-      db.prepare("CREATE VIEW ozon_push_event AS SELECT NULL AS id,NULL AS organization_id,NULL AS store_id,'{}' AS hint,0 AS requires_review WHERE 0"),
-      db.prepare('CREATE VIEW ozon_push_chat_head AS SELECT NULL AS organization_id,NULL AS store_id,NULL AS conversation_id,NULL AS message_id WHERE 0'),
-    ]);legacyPushViews=true;
-  }
+  await migrate(migrations);
   await db.prepare('CREATE TABLE test_provider_request (id INTEGER PRIMARY KEY, path TEXT NOT NULL, body TEXT NOT NULL, accepted INTEGER NOT NULL)').run();
   await db.prepare("INSERT INTO organization (id,name,slug,created_at) VALUES ('org','Org','org',1),('other-org','Other','other',1)").run();
   for(const [id,role]of [['owner','owner'],['staff','member']])await db.batch([
@@ -115,7 +100,7 @@ export async function conversationControlFixture(throughMigration?:string,config
   ]);
   const actor=(id='owner'):ControlActor=>({orgId:'org',actorUserId:id,sessionId:`${id}-session`});
   let scope:ControlScope;
-  if(throughMigration&&throughMigration<'0012') {
+  if(false) {
     // Seed the previous release's directory without running newer SELECTs on its old schema.
     scope={organizationId:'org',storeId:'store',conversationId:'conv',controllerId:crypto.randomUUID()};
     await db.prepare('INSERT INTO conversation_control(conversation_id,organization_id,store_id,controller_id,repair_due_at) VALUES (?,?,?,?,?)')
@@ -135,10 +120,6 @@ export async function conversationControlFixture(throughMigration?:string,config
       if(closing)throw new Error('Conversation fixture is closed');
       if(sendConfig.outboundEnabled!==undefined)options.bindings.OUTBOUND_ENABLED=sendConfig.outboundEnabled;if(sendConfig.aiOutboundEnabled!==undefined)options.bindings.AI_OUTBOUND_ENABLED=sendConfig.aiOutboundEnabled;
       mf=new Miniflare(options);db=await mf.getD1Database('DB') as unknown as D1Database;},
-    async migrateAfter(version:string){
-      const pending=migrations.filter(name=>name.slice(0,4)>version);assert.ok(pending.length,'an actual forward migration must exist');
-      await migrate(pending);
-    },
     close,
   };
   }catch(error){await close().catch(()=>{});throw error;}

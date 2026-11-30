@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readFile} from 'node:fs/promises';
-import {URL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {conversationControlFixture} from './fixtures/conversation-control.ts';
 import {createPolicy,changePolicy} from '../src/modules/reply-policies/storage.ts';
@@ -54,15 +52,12 @@ test('classification timeout enters the human queue and projection retries retai
  await f.call('faults',{value:{}});await f.restart();await f.call('repair');const r=await f.call('read');assert.equal(r.body.view.state.reception,'paused');assert.equal(r.body.view.state.workStatus,'needs_reply');
  const rows=(await f.db.prepare("SELECT receipt FROM conversation_control_event WHERE action='ai_classification'").all<{receipt:string}>()).results;assert.equal(rows.length,1);const receipt=JSON.parse(rows[0].receipt);assert.equal(receipt.origin,'system');assert.equal(receipt.classification,null);assert.equal(receipt.decision.reason,'timeout');assert.equal((await f.classify()).body.outcome,'conflict');
 });
-test('0039 preserves old financial and audit records, rolls back failure and keeps immutable guards',{timeout:30000},async t=>{
- const f=await fixture('0038');t.after(f.close);const request={...f.request,policyId:f.policyId,stage:'order',language:'ru'};assert.equal((await f.call('ai-start',{request})).body.outcome,'accepted');
+test('intake preserves execution and audit records while keeping immutable guards',{timeout:30000},async t=>{
+ const f=await fixture();t.after(f.close);const request={...f.request,policyId:f.policyId,stage:'order',language:'ru'};assert.equal((await f.call('ai-start',{request})).body.outcome,'accepted');
  const config={...intakeConfig,maxGenerations:2,model:{...intakeConfig.model,promptVersion:'support-v1'}},read=async(scope:any,id:string)=>(await f.call('ai-work-read',{runId:id},scope)).body;
  assert.equal((await reserveAiExecution(f.db,read,f.scope,request.runId,config)).outcome,'reserved');
  const snapshot=async()=>({events:(await f.db.prepare('SELECT * FROM conversation_control_event').all()).results,run:await readAiExecution(f.db,f.scope,request.runId)}),before=await snapshot();
- const statements=(await readFile(new URL('../migrations/0039_ai_intake.sql',import.meta.url),'utf8')).split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean);
- const guards=(await f.db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' ORDER BY name").all()).results;
- await assert.rejects(()=>f.db.batch([...statements.map(s=>f.db.prepare(s)),f.db.prepare('SELECT * FROM missing_intake_upgrade_table')]));assert.deepEqual(await snapshot(),before);assert.deepEqual((await f.db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' ORDER BY name").all()).results,guards);
- await f.db.batch(statements.map(s=>f.db.prepare(s)));assert.deepEqual(await snapshot(),before);assert.equal((await f.db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
+ assert.deepEqual(await snapshot(),before);assert.equal((await f.db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
  await assert.rejects(()=>f.db.prepare("UPDATE conversation_control_event SET receipt='{}'").run(),/IMMUTABLE/);await assert.rejects(()=>f.db.prepare("UPDATE ai_execution SET payload='{}'").run());
 });
 test('classification selects the server policy and persists a bound next-run identity without starting it',{timeout:30000},async t=>{

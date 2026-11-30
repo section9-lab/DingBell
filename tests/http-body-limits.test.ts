@@ -103,7 +103,7 @@ test('workspace bootstrap validates one session and returns its complete company
     const value = await response.json() as any;
     assert.equal(value.setup.identity.configured, true);assert.equal(value.setup.email.configured, true);
     assert.equal(value.session.user.id, 'body-user');
-    assert.deepEqual(value.companies, { companies: [{ id: 'body-company', name: 'Body Company', slug: 'body-company', role: 'owner' }], activeCompanyId: null });
+    assert.deepEqual(value.companies, { companies: [{ id: 'body-company', name: 'Body Company', slug: 'body-company', role: 'owner' }], activeCompanyId: 'body-company' });
   } finally { f.close(); }
 });
 

@@ -5,7 +5,7 @@ import app from '../src/app.ts';
 test('setup reports missing identity and mail configuration without requiring model secrets', async () => {
   const response = await app.request('/api/setup');
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { identity: { configured: false }, registration: { enabled: false }, email: { configured: false } });
+  assert.deepEqual(await response.json(), { identity: { configured: false }, registration: { enabled: false }, email: { configured: false }, local: false });
   assert.equal(response.headers.get('cache-control'), 'no-store');
 });
 
@@ -13,7 +13,7 @@ test('workspace bootstrap returns one public unconfigured snapshot without priva
   const response = await app.request('/api/workspace-bootstrap');
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
-    setup: { identity: { configured: false }, registration: { enabled: false }, email: { configured: false } },
+    setup: { identity: { configured: false }, registration: { enabled: false }, email: { configured: false }, local: false },
     session: null,
     companies: null,
   });

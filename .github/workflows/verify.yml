@@ -19,17 +19,20 @@ jobs:
       CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false'
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.1'
-          cache: npm
+          cache: pnpm
           cache-dependency-path: |
-            package-lock.json
-            packages/agent-runtime/package-lock.json
-            deploy/cloudflare/package-lock.json
-            deploy/vercel/package-lock.json
-      - run: npm ci
-      - run: npm run check
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:web:portable
-      - run: npm run test:web:cloudflare-smoke
+            pnpm-lock.yaml
+            packages/agent-runtime/pnpm-lock.yaml
+            deploy/cloudflare/pnpm-lock.yaml
+            deploy/vercel/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run test:web:portable
+      - run: pnpm run test:web:cloudflare-smoke

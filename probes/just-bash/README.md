@@ -5,7 +5,7 @@ This isolated probe evaluates `just-bash` with synthetic files. It does not chan
 From the repository root, with Node 24 and root dependencies installed:
 
 ```sh
-npm ci --prefix probes/just-bash --ignore-scripts
+pnpm install --frozen-lockfile --prefix probes/just-bash --ignore-scripts
 node probes/just-bash/probe.mjs
 ```
 

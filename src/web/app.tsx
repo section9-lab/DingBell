@@ -26,6 +26,7 @@ import { CompanySettingsProvider } from './components/company-settings-provider'
 import { ToastProvider } from './components/ui/toast';
 import { Button } from './components/ui/button';
 import { LoginPage } from './pages/login';
+import { CapabilitiesPage } from './pages/capabilities';
 import { invitationReturnTo } from './lib/account-links';
 import { clearPendingReplies } from './lib/conversation-reply-pending';
 import { clearAiResumptions } from './lib/ai-reception-pending';
@@ -274,7 +275,7 @@ function IdentityPages({
       <Route path={workspaceRoutes.settings} element={workspaceView} />
       <Route path={workspaceRoutes.policies} element={workspaceView} />
       <Route path={workspaceRoutes.knowledge} element={workspaceView} />
-      <Route path={workspaceRoutes.capabilities} element={<Navigate to={`${workspaceRoutes.settings}?section=capabilities`} replace />} />
+      <Route path={workspaceRoutes.capabilities} element={workspaceView} />
       <Route path={workspaceRoutes.messages} element={workspaceView} />
       <Route path={workspaceRoutes.products} element={workspaceView} />
       <Route path={workspaceRoutes.orders} element={workspaceView} />
@@ -336,7 +337,7 @@ function WorkspaceRouteView({
     case 'policies':
       return <ReplyPoliciesPage company={company} refresh={reset} />;
     case 'settings':
-      return <CompanySettingsPage identity={identity} company={company} refresh={reset} />;
+      return <CompanySettingsPage identity={identity} company={company} />;
     case 'team':
       return (
         <TeamPage
@@ -346,8 +347,10 @@ function WorkspaceRouteView({
           refresh={reset}
         />
       );
+    case 'capabilities':
+      return <CapabilitiesPage company={company} />;
     case 'stores':
-      return <StoresPage company={company} refresh={reset} />;
+      return <StoresPage company={company} refresh={reset} local={identity.setup.local === true} />;
     case 'messages':
       return <MessagesPage company={company} userId={userId} refresh={reset} />;
     case 'products':

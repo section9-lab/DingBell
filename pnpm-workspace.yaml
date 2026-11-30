@@ -1,0 +1,12 @@
+allowBuilds:
+  '@google/genai': true
+  '@mongodb-js/zstd': false
+  electron: true
+  electron-winstaller: true
+  esbuild: true
+  node-liblzma: false
+  protobufjs: true
+  workerd: true
+
+overrides:
+  '@typescript-eslint/parser>typescript:peer': 6.0.3

@@ -6,8 +6,8 @@ Start with the failing request's `X-Request-ID`, UTC time, route class, deployme
 
 | Symptom | Safe checks | Do not do |
 | --- | --- | --- |
-| `npm ci` rejects Node | Confirm `node --version` is 24.14.0 and the lock file is unchanged | Do not regenerate the lock file under another major Node version |
-| Type/build failure | Run `npm run check:types`, then `npm run build`; inspect the first error | Do not disable strict schemas or production artifact checks |
+| `pnpm install --frozen-lockfile` rejects Node | Confirm `node --version` is 24.14.0 and the lock file is unchanged | Do not regenerate the lock file under another major Node version |
+| Type/build failure | Run `pnpm run check:types`, then `pnpm run build`; inspect the first error | Do not disable strict schemas or production artifact checks |
 | D1 table/column missing | Run local/remote `wrangler d1 migrations list`; verify the selected binding | Do not edit an applied migration or manually mark it applied |
 | Browser shows setup unavailable | Check `APP_BASE_URL`, `BETTER_AUTH_SECRET`, D1 binding and `/api/setup` | Do not expose secret values through a diagnostic endpoint |
 

@@ -65,9 +65,15 @@
 | [平台能力核对](07-platform-capability-review.md) | Ozon、AI Search 和模型地域的官方证据与缺口 | 分能力矩阵、检索六项门槛、真实实验步骤 |
 | [设计基线与差异](08-design-baseline.md) | 当前导航、页面状态、关键交互及云端抽查差异 | V4 消息中心、日志过滤与导出、旧弹窗背景 |
 | [自部署](09-self-hosting.md) | 怎样从干净检出本地运行并准备独立云部署 | 默认关闭外部能力、秘密/绑定、网络目标和生产限制 |
+| [桌面版](20-desktop-app.md) | 怎样把独立 Node 构建装成 Electron 桌面应用 | 首次设置、本机文件位置、单工作区与已知限制 |
 | [升级与回滚](10-upgrade-and-rollback.md) | 怎样迁移、部署、观察及安全回退 | D1/DO 顺序、备份、未知外部请求和兼容性门禁 |
 | [故障排查](11-troubleshooting.md) | 常见安装、权限、账本、同步、导出问题怎样安全核对 | 不泄露正文/秘密、不重放 unknown、约束失败不拆保护 |
 | [升级与恢复证据矩阵](12-recovery-matrix.md) | 哪些存储已有本地/云证据，哪些仍只能重建或保持阻塞 | D1 真实文件备份、密钥版本、DO/Flue/Vectorize/R2/备份缺口 |
+| [数据库审计](21-database-audit.md) | 当前表、字段、索引、触发器和迁移历史审计 | 迁移与 schema 漂移、索引证据、清理记录 |
+| [数据库目标模型](22-database-target-model.md) | 数据库精简目标和分阶段改造顺序 | 商店为中心、同类表合并、字段真实化 |
+| [Lint 与规则持续迭代](23-lint-iteration.md) | Biome、ESLint 与 AI 规则生成/知识库工作流 | 规则生命周期、devkit、修复知识库 |
+| [字段与性能调查](24-field-performance-analysis.md) | 商品/订单字段、执行计划与精简目标 | JSON 筛选成本、真实列、索引策略 |
+| [迁移基线压缩](25-migration-baseline.md) | 历史 SQL 迁移如何压成最终 schema baseline，本地桌面库如何平滑升级 | 四块 baseline、schema 对账、账本哈希、真实数据验证 |
 
 0.2 的主要修订：直接复用 Flue 原生提交幂等；按当前源码修正 Cloudflare 构建合同；明确 SDK、渠道、观测与存储升级边界；新增 9 项专项验收。实施时进一步明确了阶段退出条件和跨入口幂等冲突语义。93 项验收尚无整项放行，部分本地子场景已有测试证据。
 
@@ -99,4 +105,4 @@
 - 本稿使用仓库的 [.impeccable.md](../.impeccable.md)、[V4 验证记录](../design/figma-chat-v4-validation.json)、[V3 工作流记录](../design/figma-workflow-v3-validation.json) 与 [V4 首页截图](../design/figma-chat-v4-home.png) 作为可核对的设计基线。
 - Figma MCP 当前额度已耗尽；已通过浏览器只读抽查首页、日志、筛选、导出与策略等节点，差异见[设计基线](08-design-baseline.md)，未声称重新扫描了全部云端画板。
 - 仓库已有 Hono API、Cloudflare 构建配置、隔离的 Flue 测试应用，以及账号、公司、团队、店铺、消息中心、知识库和回复策略等本地管理界面；自主 AI 接待、真实语义质量和完整一键部署仍待验收。现有设计文件保持原样。
-- Flue 调研源码基线：658325942b0f4eecd888f9698ab0bebb3b749163，提交日期 2026-09-28。已锁定 Flue 2.2.2 和通过本地验证的工具链，见实施进度与 package-lock.json。
+- Flue 调研源码基线：658325942b0f4eecd888f9698ab0bebb3b749163，提交日期 2026-09-28。已锁定 Flue 2.2.2 和通过本地验证的工具链，见实施进度与当时的 package-lock.json；当前包管理已迁移到 pnpm。

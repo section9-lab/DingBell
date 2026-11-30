@@ -15,8 +15,8 @@ export async function readPostingHistory(db:D1Database,actor:StoreActor,storeId:
 }
 /** A manager command changes only historical work; live windows and imported facts remain intact. */
 export async function changePostingHistory(db:D1Database,actor:StoreActor,storeId:string,source:PostingSource,command:OrderHistoryCommand):Promise<OrderHistory|null>{
- const table=source==='fbs_postings'?'fbs_sync_window':source==='fbo_postings'?'fbo_sync_window':'fbp_sync_window';
- const window=await db.prepare(`SELECT history_start AS start FROM ${table} WHERE store_id=? AND organization_id=?`).bind(storeId,actor.orgId).first<{start:number}>();
+ const table='posting_sync_window';
+ const window=await db.prepare(`SELECT history_start AS start FROM ${table} WHERE store_id=? AND organization_id=? AND source=?`).bind(storeId,actor.orgId,source).first<{start:number}>();
  if(!window)return null;
  const from=command.operation==='start'?Date.parse(command.since+'T00:00:00Z'):0;
  if(command.operation==='start'&&(!Number.isSafeInteger(from)||from<Date.UTC(2000,0,1)||from>=window.start))throw new RangeError('ORDER_HISTORY_RANGE_INVALID');

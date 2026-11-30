@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { Bell, CircleAlert } from 'lucide-react';
+import { CircleAlert } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
+import { DingBellLogo } from './dingbell-logo';
 import { Skeleton } from './ui/skeleton';
 import { Spinner } from './ui/spinner';
 import { ApiError } from '../lib/api';
@@ -9,9 +10,7 @@ import { parseRoles } from '../lib/roles';
 export function Brand() {
   return (
     <div className="flex items-center gap-2.5 font-semibold tracking-tight">
-      <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[var(--ink)] text-[#f5f2e8]">
-        <Bell className="size-4" aria-hidden="true" />
-      </span>
+      <DingBellLogo className="size-8 shrink-0" aria-hidden="true" />
       <span className="text-[15px]">DingBell</span>
     </div>
   );
@@ -53,15 +52,12 @@ export function WorkspaceLoadingPage({ message = '正在恢复工作区…' }: {
   return (
     <div className="app-shell">
       <div aria-hidden="true" className="app-rail">
-        <div className="rail-mark">D</div>
+        <div className="rail-mark bg-transparent"><DingBellLogo className="size-8" aria-hidden="true" /></div>
         <Skeleton className="mt-6 size-10 rounded-xl" />
         <Skeleton className="size-10 rounded-xl" />
       </div>
       <aside aria-hidden="true" className="app-sidebar gap-3 p-3">
-        <div className="flex items-center gap-2 px-2 py-1">
-          <span className="grid size-8 place-items-center rounded-[10px] bg-[var(--ink)] text-[#f5f2e8]"><Bell className="size-4" /></span>
-          <span className="text-sm font-semibold">DingBell</span>
-        </div>
+        <Brand />
         <Skeleton className="mx-2 h-9" />
         <div className="mt-4 flex flex-col gap-2 px-2">
           {[0, 1, 2, 3, 4].map(item => <Skeleton key={item} className="h-8 w-full" />)}

@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "description": "AI customer support for ecommerce teams: shared TypeScript business core with Cloudflare, Vercel and self-managed Node adapters.",
+  "main": "desktop/main.mjs",
+  "productName": "DingBell",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/section9-lab/DingBell.git"
@@ -30,7 +32,7 @@
     "build": "node scripts/build-cloudflare.mjs",
     "build:cloudflare:production": "DINGBELL_WRANGLER_CONFIG=wrangler.production.jsonc node scripts/build-cloudflare.mjs",
     "deploy": "node scripts/deploy-cloudflare.ts",
-    "deploy:cloudflare": "npm run deploy --",
+    "deploy:cloudflare": "node scripts/deploy-cloudflare.ts",
     "check:types": "tsc --noEmit && tsc --noEmit -p src/web/tsconfig.json",
     "test": "node --test --test-concurrency=4 tests/*.test.ts src/web/lib/*.test.ts",
     "test:web": "playwright test --config tests/e2e/playwright.config.ts",
@@ -41,26 +43,36 @@
     "test:sync": "node --test --test-concurrency=1 tests/integration/sync.test.ts",
     "test:control": "node --test --test-concurrency=1 tests/integration/conversation-control.test.ts tests/integration/conversation-reply.test.ts",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "demo:local": "npm run db:migrate:local && npx -y node@24.14.0 scripts/create-local-demo.mjs",
+    "demo:local": "pnpm run db:migrate:local && pnpm dlx node@24.14.0 scripts/create-local-demo.mjs",
     "db:check": "drizzle-kit check",
     "licenses:check": "node scripts/license-inventory.mjs",
     "licenses:inventory": "node scripts/license-inventory.mjs --write",
     "check:runtime-dependencies": "node --test scripts/check-runtime-dependencies.test.mjs && node scripts/check-runtime-dependencies.mjs",
     "check:source-boundaries": "node --test scripts/check-source-boundaries.test.mjs && node scripts/check-source-boundaries.mjs",
-    "lint": "biome lint src packages deploy scripts",
+    "lint": "pnpm run lint:biome && pnpm run lint:eslint",
     "lint:fix": "biome lint --write --unsafe --only=correctness/noUnusedImports --only=correctness/noUnusedVariables --only=correctness/noUnusedFunctionParameters --only=style/useConst src packages deploy scripts",
-    "check:release": "npm run lint && npm run check:runtime-dependencies && npm run check:source-boundaries && npm run licenses:check && node scripts/check-release.mjs",
+    "check:release": "pnpm run lint && pnpm run check:runtime-dependencies && pnpm run check:source-boundaries && pnpm run licenses:check && node scripts/check-release.mjs",
     "test:platform": "node --test --test-concurrency=1 tests/integration/platform.test.ts",
-    "test:upgrade-local": "node --test --test-concurrency=1 tests/d1-backup-upgrade.test.ts tests/stores-credentials.test.ts tests/conversation-work-status-migration.test.ts tests/ai-send-contracts.test.ts tests/retirement-migration.test.ts tests/knowledge-search.test.ts",
+    "test:upgrade-local": "node --test --test-concurrency=1 tests/desktop-provision.test.ts tests/stores-credentials.test.ts tests/ai-send-contracts.test.ts tests/knowledge-search.test.ts",
     "test:capacity-local": "node scripts/local-capacity-check.mjs",
     "test:knowledge-evaluation-local": "node --test --test-concurrency=1 tests/knowledge-search.test.ts tests/knowledge-virtual-files.test.ts tests/knowledge-virtual-bash.test.ts tests/knowledge-directory-capacity.test.ts",
-    "check": "npm run setup:runtimes && npm run check:platforms && npm test && npm run test:portable && node --test tests/integration/build.test.ts && npm run check:release",
+    "check": "pnpm run setup:runtimes && pnpm run check:platforms && pnpm test && pnpm run test:portable && node --test tests/integration/build.test.ts && pnpm run check:release",
     "build:node": "vite build --config deploy/node/vite.config.ts && vite build --config deploy/node/vite.config.ts --ssr",
     "start:node": "node dist/node/server/server.mjs",
+    "desktop:dev": "pnpm run build:node && electron desktop/main.mjs",
+    "desktop:start": "electron desktop/main.mjs",
+    "desktop:build": "pnpm run build:node && electron-builder --config electron-builder.yml",
+    "desktop:build:mac": "pnpm run build:node && electron-builder --mac --config electron-builder.yml",
+    "desktop:build:win": "pnpm run build:node && electron-builder --win --config electron-builder.yml",
+    "desktop:build:linux": "pnpm run build:node && electron-builder --linux --config electron-builder.yml",
     "build:vercel": "node scripts/build-vercel.ts",
-    "check:platforms": "npm run check:types && npm run check:types --prefix packages/agent-runtime && tsc --noEmit -p deploy/vercel/tsconfig.json",
+    "check:platforms": "pnpm run check:types && pnpm --dir packages/agent-runtime run check:types && tsc --noEmit -p deploy/vercel/tsconfig.json",
     "setup:runtimes": "node scripts/setup-runtimes.mjs",
-    "test:portable": "npm run build:node && npm run build && npm test --prefix packages/agent-runtime && node --test --test-concurrency=1 tests/node-application.test.ts tests/node-objects.test.ts tests/node-support.test.ts tests/vercel-response.test.ts tests/integration/node-server.test.ts tests/integration/ozon-push-cloudflare.test.ts"
+    "test:portable": "pnpm run build:node && pnpm run build && pnpm --dir packages/agent-runtime test && node --test --test-concurrency=1 tests/node-application.test.ts tests/node-objects.test.ts tests/node-support.test.ts tests/vercel-response.test.ts tests/integration/node-server.test.ts tests/integration/ozon-push-cloudflare.test.ts",
+    "lint:biome": "biome lint src packages deploy scripts desktop",
+    "lint:eslint": "eslint .",
+    "format": "biome format --write src packages deploy scripts desktop tests",
+    "format:check": "biome format src packages deploy scripts desktop tests"
   },
   "dependencies": {
     "@base-ui/react": "1.8.0",
@@ -95,10 +107,15 @@
     "valibot": "1.5.0"
   },
   "devDependencies": {
+    "@babel/eslint-parser": "7.28.5",
+    "@babel/preset-react": "7.28.5",
+    "@babel/preset-typescript": "7.28.5",
     "@biomejs/biome": "2.3.4",
     "@cloudflare/vite-plugin": "1.49.0",
     "@cloudflare/workers-types": "5.20261008.1",
     "@earendil-works/pi-ai": "1.4.0",
+    "@eslint/js": "9.39.5",
+    "@interlace/eslint-devkit": "2.5.2",
     "@playwright/test": "1.64.0",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "24.19.1",
@@ -107,13 +124,19 @@
     "@vitejs/plugin-react": "6.1.2",
     "auth": "1.7.7",
     "drizzle-kit": "0.31.11",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.1",
+    "eslint": "9.39.5",
+    "eslint-plugin-react-hooks": "7.1.1",
     "miniflare": "4.20260730.0",
+    "oxc-resolver": "11.24.2",
     "shadcn": "4.21.4",
     "tailwindcss": "4.3.3",
     "tw-animate-css": "1.4.0",
     "typescript": "7.0.2",
     "vite": "8.1.2",
-    "wrangler": "4.116.0"
+    "wrangler": "4.116.0",
+    "yaml": "2.9.1"
   },
   "cloudflare": {
     "bindings": {
@@ -144,5 +167,6 @@
     }
   },
   "license": "MIT",
-  "author": "DingBell contributors"
+  "author": "DingBell contributors",
+  "packageManager": "pnpm@12.23.0"
 }

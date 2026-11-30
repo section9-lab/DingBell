@@ -10,12 +10,11 @@ import {readAiExecution,reserveAiExecution,closeAiExecution} from '../src/module
 const config={maxGenerations:2,model:{provider:'nvidia',model:'nvidia/nemotron-3.5-super-vl-120b-a12b',modelConfigVersion:'support-v1',promptVersion:'support-v1',maxInputTokens:262144,maxOutputTokens:2048,
  pricing:{version:'synthetic',currency:'USD',inputMicrosPerMillion:1000000,outputMicrosPerMillion:1000000,cacheReadMicrosPerMillion:1000000,cacheWriteMicrosPerMillion:1000000}}};
 async function fixture(){
- const f=await conversationControlFixture(undefined,{}),actor={...f.actor(),expectedMemberId:'owner-member'},policyId=crypto.randomUUID(),budgetId=crypto.randomUUID();
+ const f=await conversationControlFixture(undefined,{}),actor={...f.actor(),expectedMemberId:'owner-member'},policyId=crypto.randomUUID();
  try{
   await f.db.prepare("UPDATE store SET status='verified' WHERE id='store'").run();
   const policy={kind:'automatic' as const,name:'Support',storeIds:['store'],priority:50,stage:'presale' as const,mode:'automatic' as const,language:'customer' as const,tone:'concise' as const,instructions:''};
   assert.ok(await createPolicy(f.db,actor,policyId,policy));assert.ok(await changePolicy(f.db,actor,policyId,1,{action:'test'},crypto.randomUUID()));assert.ok(await changePolicy(f.db,actor,policyId,2,{action:'publish'},crypto.randomUUID()));
-  const startsAt=Math.floor(Date.now()/86400000)*86400000;
   let loseResponse=false,afterRead:(()=>Promise<void>)|undefined;const calls:string[]=[];
   const rpc=async(op:string,name:string,scope:any,extra:any)=>{calls.push(op);const result=await f.call(op,{...extra,name},scope);if(result.status!==200)throw new Error('synthetic RPC failed');
    if(op==='ai-reception-resume'&&loseResponse){loseResponse=false;throw new Error('synthetic lost acknowledgement');}
@@ -34,7 +33,7 @@ async function fixture(){
    return app.request(`${env.APP_BASE_URL}/api/companies/${options.company??'org'}/conversations/${options.conversation??'conv'}${suffix}`,{method:body===undefined?'GET':'POST',headers,...(body===undefined?{}:{body:JSON.stringify(body)})},env);
   };
   const companyRequest=(suffix='/conversation-activities',options:{user?:string;company?:string}={})=>app.request(`${env.APP_BASE_URL}/api/companies/${options.company??'org'}${suffix}`,{headers:{cookie:cookies[options.user??'owner']??'',origin:env.APP_BASE_URL}},env);
-  return {...f,actor,env,policyId,budgetId,calls,request,companyRequest,command:{commandId:crypto.randomUUID(),expectedVersion:0},lose(){loseResponse=true;},afterRead(hook:()=>Promise<void>){afterRead=hook;}};
+  return {...f,actor,env,policyId,calls,request,companyRequest,command:{commandId:crypto.randomUUID(),expectedVersion:0},lose(){loseResponse=true;},afterRead(hook:()=>Promise<void>){afterRead=hook;}};
  }catch(error){await f.close();throw error;}
 }
 async function error(response:Response,status:number,code:string){assert.equal(response.status,status,await response.clone().text());assert.equal((await response.json() as any).error.code,code);}
@@ -98,17 +97,16 @@ test('conversation activity paginates immutable control metadata without exposin
 test('business timeline distinguishes source content, AI evidence, outbound intent and platform receipt',{timeout:30000},async t=>{
  const f=await fixture();t.after(f.close);const now=Date.now(),messageId='timeline-source',runId=crypto.randomUUID();await f.db.prepare("INSERT INTO message(id,organization_id,store_id,conversation_id,platform_message_id,sender_type,direction,content,is_image,is_read,event_at,received_at,ingest_mode) VALUES(?,'org','store','conv','source-platform','Customer','inbound','[\"Вопрос покупателя\"]',0,0,?,?,'incremental')").bind(messageId,now,now).run();assert.equal((await f.call('ai-start',{request:{runId,expectedVersion:0,messageId,policyId:f.policyId,stage:'presale',language:'ru'}})).body.outcome,'accepted');const reader=async(scope:any,id:string)=>(await f.call('ai-read',{runId:id},scope)).body;assert.equal((await reserveAiExecution(f.db,reader,f.scope,runId,config)).outcome,'reserved');const documentId=crypto.randomUUID(),chunkId='a'.repeat(64);assert.equal((await f.call('ai-handoff',{runId,input:{schemaVersion:2,reason:'customer_request',neededInformation:[]}})).body.outcome,'accepted');assert.equal((await f.call('execute',{command:{commandId:crypto.randomUUID(),expectedVersion:2,action:'claim'}})).body.outcome,'accepted');const intentId=crypto.randomUUID();await f.db.prepare("INSERT INTO send_intent(controller_id,organization_id,store_id,conversation_id,id,schema_version,command_id,actor_user_id,actor_member_id,ai_run_id,body,body_hash,platform_thread_id,credential_version,control_epoch,state,revision,created_at,updated_at,due_at,last_error,projected_at) SELECT control.controller_id,'org','store','conv',?,1,?,'owner','owner-member',NULL,'Отправленный ответ',?,conversation.platform_thread_id,store.credential_version,control.control_epoch,'sent',1,?,?,NULL,NULL,? FROM conversation_control control JOIN conversation ON conversation.id=control.conversation_id JOIN store ON store.id=control.store_id WHERE control.conversation_id='conv'").bind(intentId,intentId,'d'.repeat(64),now+2,now+3,now+3).run();await f.db.prepare("INSERT INTO send_attempt(controller_id,organization_id,store_id,conversation_id,id,intent_id,revision,state,started_at,deadline_at,finished_at,http_status,provider_result,error_code,projected_at) SELECT controller_id,organization_id,store_id,conversation_id,?,?,1,'sent',?,?,?,?, 'success',NULL,? FROM send_intent WHERE id=?").bind(`${intentId}:1`,intentId,now+2,now+5002,now+3,200,now+3,intentId).run();await f.db.prepare("UPDATE send_intent SET state='sent',revision=revision+1,updated_at=?,due_at=NULL,last_error=NULL,projected_at=? WHERE id=?").bind(now+3,now+3,intentId).run();const handoffRuns=await(await f.companyRequest('/conversation-activities?aiResult=handoff')).json() as any;assert.deepEqual(handoffRuns.entries.map((entry:any)=>entry.event.action),['request_handoff']);assert.equal(handoffRuns.entries[0].event.aiRun.result,'handoff');await error(await f.companyRequest('/conversation-activities?aiResult=invented'),400,'INVALID_REQUEST');
 });
-test('configuration gates block new public resumption but an exhausted budget does not',{timeout:30000},async t=>{
+test('configuration gates block new public resumption',{timeout:30000},async t=>{
  const f=await fixture();t.after(f.close);f.env.NVAPI_KEY='';await error(await f.request('/ai-resumptions',f.command),403,'AI_DISABLED');
  assert.equal((await f.call('read')).body.view.state.version,0);assert.equal(f.calls.filter(x=>x==='ai-reception-resume').length,0);
  f.env.NVAPI_KEY='synthetic-only';
- await f.db.prepare('UPDATE ai_budget SET enabled=0').run();
  const response=await f.request('/ai-resumptions',f.command);assert.equal(response.status,200,await response.clone().text());
  assert.equal(f.calls.filter(x=>x==='ai-reception-resume').length,1);
 });
 test('strict bodies and paths cannot supply model, budget, scope, membership or old-input authority',{timeout:30000},async t=>{
  const f=await fixture();t.after(f.close);
- for(const patch of [{previousRunId:null},{messageId:'old'},{policyId:f.policyId},{budgetId:f.budgetId},{stage:'presale'},{language:'ru'},{controlEpoch:0},{afterSequence:0},{mode:'current'},{actorMemberId:'staff-member'}])await error(await f.request('/ai-resumptions',{...f.command,...patch}),400,'INVALID_REQUEST');
+ for(const patch of [{previousRunId:null},{messageId:'old'},{policyId:f.policyId},{stage:'presale'},{language:'ru'},{controlEpoch:0},{afterSequence:0},{mode:'current'},{actorMemberId:'staff-member'}])await error(await f.request('/ai-resumptions',{...f.command,...patch}),400,'INVALID_REQUEST');
  for(const suffix of ['/ai-resumptions?x=1','/ai-resumptions/not-uuid','/ai-reception?x=1'])await error(await f.request(suffix,suffix.includes('?')&&suffix.startsWith('/ai-resumptions')?f.command:undefined),400,'INVALID_REQUEST');
  await error(await f.request('/ai-resumptions',f.command,{member:null}),400,'INVALID_REQUEST');await error(await f.request('/ai-resumptions',f.command,{member:'%6fwner-member'}),400,'INVALID_REQUEST');
  await error(await f.request('/ai-resumptions',f.command,{origin:'https://elsewhere.invalid'}),403,'ORIGIN_REJECTED');assert.equal((await f.call('read')).body.view.state.version,0);

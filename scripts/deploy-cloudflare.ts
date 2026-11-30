@@ -10,7 +10,7 @@ export type DeployOptions = { config: string; dryRun: boolean; secretsFile?: str
 // Inputs bundled into the Worker or copied into dist. Tests, docs, migrations and
 // other platform adapters do not change the uploaded artifact, so they stay out.
 const buildInputs = ['src', 'packages/agent-runtime', 'deploy/cloudflare', 'public',
-  'vite.config.ts', 'index.html', 'tsconfig.json', 'package.json', 'package-lock.json',
+  'vite.config.ts', 'index.html', 'tsconfig.json', 'package.json', 'pnpm-lock.yaml',
   'wrangler.jsonc', 'wrangler.production.jsonc'] as const;
 const ignoredDirectories = new Set(['node_modules', 'dist', '.wrangler', 'test-results', '.git']);
 const ignoredFile = /(^|\/)(\.DS_Store|[^/]+\.test\.[cm]?[jt]sx?)$/;
@@ -44,18 +44,18 @@ export async function assertBuildFresh(options: { root: string; configPath: stri
     || typeof config.main !== 'string' || !config.main) return;
   const artifact = resolve(dirname(options.configPath), config.main);
   const built = await stat(artifact).catch(() => null);
-  if (!built?.isFile()) throw new Error('The built worker entry is missing. Run npm run build before deploying. No remote command was run.');
+  if (!built?.isFile()) throw new Error('The built worker entry is missing. Run pnpm run build before deploying. No remote command was run.');
   const newest = await newestBuildInput(options.root, buildInputs);
   if (!newest || newest.mtimeMs <= built.mtimeMs) return;
   const path = relative(options.root, newest.path) || newest.path;
-  throw new Error(`Source ${path} is newer than the build. Run npm run build before deploying. No remote command was run.`);
+  throw new Error(`Source ${path} is newer than the build. Run pnpm run build before deploying. No remote command was run.`);
 }
 
 export function deployArguments(options: DeployOptions, config: unknown): string[][] {
   if (!config || typeof config !== 'object' || !('name' in config)
     || typeof config.name !== 'string' || !config.name
     || !('main' in config) || typeof config.main !== 'string') {
-    throw new Error('Build the application before deploying: npm run build');
+    throw new Error('Build the application before deploying: pnpm run build');
   }
   const deployment = ['deploy', '--config', options.config];
   if (options.secretsFile) deployment.push('--secrets-file', options.secretsFile);

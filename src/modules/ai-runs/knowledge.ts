@@ -18,7 +18,7 @@ export const aiDocumentEvidenceSchema = v.strictObject({ runId: v.pipe(v.string(
 export type AiDocumentEvidence = v.InferOutput<typeof aiDocumentEvidenceSchema>;
 export type AiKnowledgeBindings = { DB?: D1Database; AI_OUTBOUND_ENABLED?: string; OUTBOUND_ENABLED?: string };
 export async function aiKnowledgeScope(db: D1Database, scope: ControlScope, run: AiRun) {
-  const products = (await db.prepare(`SELECT DISTINCT alias.product_id AS id FROM message m JOIN product_sku alias ON alias.organization_id=m.organization_id AND alias.store_id=m.store_id AND alias.sku=m.sku
+  const products = (await db.prepare(`SELECT DISTINCT alias.product_id AS id FROM message m JOIN product_alias alias ON alias.organization_id=m.organization_id AND alias.store_id=m.store_id AND alias.kind='sku' AND alias.alias=m.sku
   WHERE m.id=? AND m.organization_id=? AND m.store_id=? AND m.conversation_id=? ORDER BY alias.product_id LIMIT 2`)
     .bind(run.request.messageId, scope.organizationId, scope.storeId, scope.conversationId).all<{ id: string }>()).results;
   return v.parse(retrievalScopeSchema, { storeId: scope.storeId, productRef: products.length === 1 ? products[0].id : null, language: run.admission.language });

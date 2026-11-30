@@ -7,6 +7,7 @@ import { applyMigrations } from './fixtures/migrations.ts';
 import { checkCursorProgress, historyCheckpoint, historyDueIn, retrySyncFailure, runSyncPage } from '../src/modules/sync/runner.ts';
 
 import { discoveryInterval, pollingEnabled } from '../src/modules/sync/runner.ts';
+import { localMode } from '../src/platform/local.ts';
 test('timer discovery stays off unless the deployment opts in within safe bounds', () => {
   assert.equal(pollingEnabled({}), false, 'webhook-only by default');
   assert.equal(discoveryInterval({}), 86_400_000, 'a disabled discovery cursor is parked, never due');
@@ -15,6 +16,14 @@ test('timer discovery stays off unless the deployment opts in within safe bounds
   assert.equal(pollingEnabled({ SYNC_DISCOVERY_INTERVAL_MS: 'not-a-number' }), false);
   assert.equal(discoveryInterval({ SYNC_DISCOVERY_INTERVAL_MS: '900000' }), 900_000);
   assert.equal(discoveryInterval({ SYNC_DISCOVERY_INTERVAL_MS: '99999999' }), 3_600_000, 'never slower than an hour');
+});
+
+test('local installs enable timer discovery and a one-minute sweep', () => {
+  assert.equal(pollingEnabled({ DINGBELL_LOCAL_MODE: '1' }), true, 'no public callback means polling must run');
+  assert.equal(discoveryInterval({ DINGBELL_LOCAL_MODE: '1' }), 60_000);
+  assert.equal(discoveryInterval({ DINGBELL_LOCAL_MODE: '1', SYNC_DISCOVERY_INTERVAL_MS: '900000' }), 60_000);
+  assert.equal(localMode({ DINGBELL_LOCAL_MODE: '1' }), true);
+  assert.equal(localMode({}), false);
 });
 
 test('history cadence keeps unread chats warm and idle chats cheap', () => {
@@ -160,7 +169,9 @@ test('one bounded sync page discovers then imports history without creating an A
     mode = 'incremental';
     await database.prepare('UPDATE store_sync_source SET due_at=0').run();
     await database.prepare("UPDATE sync_cursor SET due_at=0 WHERE stream='incremental'").run();
-    await runSyncPage(env, { orgId: 'org', storeId: 'store' }, { fetcher });
+    let liveWakes = 0;
+    await runSyncPage(env, { orgId: 'org', storeId: 'store' }, { fetcher, onCommittedLive: () => { liveWakes++; } });
+    assert.equal(liveWakes, 1, 'a new inbound message wakes the local delivery path without a webhook');
     assert.equal(await database.prepare('SELECT count(*) FROM message').first('count(*)'), 3);
     assert.equal(await database.prepare("SELECT count(*) FROM ingest_event WHERE state='pending'").first('count(*)'), 1);
     assert.equal(await database.prepare("SELECT count(*) FROM ingest_event WHERE state='observed'").first('count(*)'), 1);

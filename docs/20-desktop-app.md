@@ -1,0 +1,129 @@
+# 桌面版（Electron）
+
+DingBell 桌面版把同一个独立 Node 构建装进 Electron 外壳，数据保存在本机，不需要部署、邮箱服务或公网地址。
+
+## 结构
+
+外壳不做业务：它只负责生成安装密钥、创建第一个本机账号、启动本地 Node 服务，然后把窗口指向 `127.0.0.1`。
+
+- 主进程：`desktop/main.mjs`（窗口、单实例、启动/回收服务、首次设置 IPC）
+- 首次设置页：`desktop/setup.html` + `desktop/setup.css` + `desktop/setup.js`（本地文件，不加载远程内容；仅当默认账号创建失败时作为回退）
+- 预加载脚本：`desktop/preload.cjs`（只暴露 `provision`）
+- 账号与密钥初始化：`src/platform/node/desktop.ts`（打包为 `dist/node/server/desktop.mjs`）
+- 打包配置：`electron-builder.yml`
+
+窗口是普通浏览器页面，`nodeIntegration` 关闭、`contextIsolation` 打开、渲染进程沙箱开启。服务进程用 Electron 自带 Node 24 以 `ELECTRON_RUN_AS_NODE=1` 单独运行，AI 任务不会卡住界面。
+
+## 本地 SQLite
+
+桌面端业务库使用 Node 24 内置的 `node:sqlite`，不依赖 `better-sqlite3` 等原生模块。Drizzle 的业务 schema 与手写 SQL 通过 `src/platform/node/database.ts` 的适配器直接运行在 SQLite 上；Cloudflare D1 只是同一接口的另一种宿主。
+
+- 数据库文件：`data/business.sqlite`
+- 日志模式：WAL
+- 同步策略：`synchronous=FULL`
+- 外键：启动时开启，迁移后执行 `PRAGMA foreign_key_check`
+- 迁移记录：`dingbell_migrations`，已应用 SQL 的哈希变化会拒绝启动
+- 单写进程：`data/writer.sqlite` 生命周期锁
+
+macOS 默认路径：`~/Library/Application Support/DingBell/data/business.sqlite`。Windows 和 Linux 使用 Electron 的 `app.getPath('userData')`，不需要单独配置数据库连接。
+
+## 构建与运行
+
+```sh
+pnpm install --frozen-lockfile
+pnpm install                      # 首次需要下载 Electron 二进制
+pnpm run build:node                # 生成 dist/node/{server,client}
+pnpm run desktop:dev               # 构建后直接启动桌面版（开发）
+pnpm run desktop:build:mac         # 生成 .dmg 与 .zip 到 desktop-release/
+pnpm run desktop:build:win         # NSIS 安装包
+pnpm run desktop:build:linux       # AppImage
+```
+
+`electron-builder` 不再收集 `node_modules`：`desktop/before-build.cjs` 明确返回 `false`，因为 `dist/node` 已是自包含产物。运行产物只要 `runtime/{server,client}` 与 `migrations`，两者作为 `extraResources` 打进安装包。
+
+未签名构建只能本机运行；对外分发需要 Apple Developer ID 证书与公证（`CSC_LINK`/`CSC_KEY_PASSWORD`，或 `notarize` 配置），Windows 同理需要代码签名。当前发布流水线使用 ad-hoc 临时签名，所有人都能校验包完整性，但其他 Mac 首次打开仍会触发 Gatekeeper，需要右键打开或执行 `xattr -cr`。
+
+## GitHub Release 发布
+
+`.github/workflows/release.yml` 在推送 `v*` 标签时运行：
+
+1. 校验标签与 `package.json` 版本一致。
+2. 跑类型检查、完整测试与 release 检查。
+3. 构建 universal app bundle，执行 ad-hoc 签名。
+4. 生成 `DingBell-<版本>-universal.dmg`、`DingBell-<版本>-universal-mac.zip` 和 `SHA256SUMS.txt`。
+5. 用 `gh release create` 上传这些文件并生成 Release Notes。
+
+发布命令：
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+不要在 GitHub 上先手动创建同名 Release；工作流会用 `--verify-tag` 创建它。
+
+## 应用内更新
+
+桌面主进程新增原生“帮助”菜单，不向普通网页暴露额外 IPC：
+
+- 启动 10 秒后静默检查 GitHub Release，之后每 6 小时检查一次。
+- 菜单“帮助 → 检查更新…”可立即检查。
+- 检查逻辑在 `desktop/updater.mjs`，只接受高于当前语义版本的 `v*` 标签。
+- 更新包必须是 Release 中的 universal ZIP，且校验 `SHA256SUMS.txt` 中的 SHA-256。
+- 用户点击“立即安装”后，后台脚本等待当前进程退出，把旧 `.app` 移到 `update/backup-<版本>`，复制新版，清理备份并重新打开。
+- 数据目录、`desktop-secrets.json` 和账号不会被动；安装失败时脚本恢复旧 `.app`。
+
+macOS 的 Squirrel.Mac 原生自动更新要求新旧包有相同 Apple Team ID；当前 ad-hoc 包没有 Team ID，所以这里使用“校验哈希 + 用户确认 + 自动替换”的自更新路径，而不是 `electron-updater` 的静默 Squirrel 安装。将来换成 Developer ID 签名时，发布资产和校验流程不需要改变。
+
+## 本机文件位置
+
+macOS 默认目录：`~/Library/Application Support/DingBell/`。
+
+- `data/business.sqlite`、`data/objects/`、`data/agents/`：业务库、对象存储与 Pi 运行时
+- `desktop-secrets.json`：`BETTER_AUTH_SECRET` 与店铺凭证加密密钥环（`0600`，只创建一次）
+- `account.txt`：首次启动自动创建的账号说明（邮箱、密码、工作区，`0600`）
+- `server.log`：本地服务进程日志（超过 5 MB 时下次启动轮转成 `server.log.1`）
+
+`DINGBELL_DESKTOP_USER_DATA` 可以把上述目录整体改到别处，便于测试或多份隔离安装。备份必须复制整个目录并另外保存 `desktop-secrets.json`；丢失后者会让登录会话失效、已保存的店铺凭证无法解密。
+
+## 首次启动
+
+首次启动不需要表单：主进程自动创建本机 owner、一个工作区和三条预置回复策略，然后自动登录进入工作区，首页主卡片就是「添加店铺」。
+
+默认账号（可用环境变量在**首次启动前**覆盖）：
+
+- 邮箱：`admin@dingbell.local`，变量 `DINGBELL_DESKTOP_EMAIL`
+- 密码：`DingBell-Local-2026`，变量 `DINGBELL_DESKTOP_PASSWORD`（8—128 字符）
+- 称呼：`管理员`，变量 `DINGBELL_DESKTOP_NAME`
+- 工作区：`我的工作区`，变量 `DINGBELL_DESKTOP_WORKSPACE`
+
+创建成功后账号信息写到 `account.txt`（`0600`）。如果覆盖值不合法，启动会回退到手动设置窗口，不会卡住。已经创建过账号的安装不会重建或覆盖密码；忘记密码只能备份并移走 `data` 目录后重新启动。
+
+桌面安装不发验证邮件，也不写 `bootstrap_installation`；账号在本机创建并标记为已验证。登录页只提供密码登录（未配置 Resend 时验证码登录自动隐藏）。
+
+## 组织与工作区
+
+单工作区账号（桌面版固定如此）登录后不再出现「选择公司」：`/api/workspace-bootstrap` 在账号只有一个公司时直接把它当作活动工作区，多公司账号仍保留原来的选择页。会话里的 `active_organization_id` 不因此被改写，接口授权仍按 URL 中的 `companyId` 复核成员关系。
+
+## 数据同步与消息触发（无 Push）
+
+桌面版不使用 Ozon Push WebHook：本机没有公网 HTTPS 回调地址，也没有外部事件入口。启动服务时写入 `DINGBELL_LOCAL_MODE=1`，所有数据都从本机主动读取 Ozon Seller API：
+
+```
+应用启动 → 引导对齐（每个已验证店铺一次）→ 协调器按到期时间逐页读取
+  → 会话列表（60 秒）→ 每个会话的增量消息 / 历史回填（活跃 60 秒、空闲 15 分钟）
+  → 商品目录与详情、FBS / FBO / FBP 包裹（按各自窗口续跑）
+  → 本地事务提交（游标 + 资料 + ingest outbox 同批写入）
+  → 新入站消息唤醒投递 → 会话控制器 → AI 调度 → 人工/AI 回复
+```
+
+- `src/platform/local.ts` 是本地模式单一标志；`src/modules/sync/runner.ts` 的 `pollingEnabled()` / `discoveryInterval()` 在本地模式强制开启 60 秒扫描，托管部署仍保持「默认不轮询、显式配置才开」。
+- 消息触发不再依赖 Push 事件：只有增量读取中「游标之后的入站新消息」会在同一事务里写成 `ingest_event.pending` 并立刻唤醒投递；引导回填和历史消息仍然只入库、不触发 AI（`src/modules/sync/runner.ts:162`）。
+- 本地模式启动时 `/api/setup` 与 `/api/workspace-bootstrap` 返回 `setup.local=true`；店铺详情页隐藏 Push 面板，改为显示本机同步说明。各来源的启用/停止、能力检查、错误重试沿用原有机制。
+- 应用关闭时不读 Ozon；再次启动后从持久化游标继续，不重复导入、不补发旧消息。
+
+## 已知限制
+
+- **没有邮件通道**：邀请成员、找回密码、验证码登录都依赖 Resend，桌面版默认不配置。需要这些能力时可在启动环境里提供 `RESEND_API_KEY` 与 `MAIL_FROM`。
+- **模型与预算**：AI 接待默认关闭，需要在「公司设置」里自行填写模型连接并完成测试。
+- **只有一个本机实例**：单实例锁 + SQLite 进程锁，同一数据目录不能同时跑两个进程。

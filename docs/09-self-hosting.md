@@ -13,9 +13,9 @@ Deployment buttons stay disabled until final installation-wizard and authorized 
 ## Standalone Node
 
 ```sh
-npm ci
-npm run setup:runtimes
-npm run build:node
+pnpm install --frozen-lockfile
+pnpm run setup:runtimes
+pnpm run build:node
 cp .dev.vars.example .env.node
 # Configure the settings described below. Use http://localhost:3000 for local testing.
 node --env-file=.env.node dist/node/server/server.mjs
@@ -50,20 +50,20 @@ Prerequisites: Node.js 24.22.x, npm, and a POSIX-like shell for the native integ
 ```sh
 git clone <your DingBell repository URL>
 cd DingBell
-npm ci
-npm run setup:runtimes
+pnpm install --frozen-lockfile
+pnpm run setup:runtimes
 cp .dev.vars.example .dev.vars
 openssl rand -base64 32              # put a new value in BETTER_AUTH_SECRET
-npm run db:migrate:local
-npm run check
-npm run dev
+pnpm run db:migrate:local
+pnpm run check
+pnpm run dev
 ```
 
 Set `APP_BASE_URL` to the exact browser origin. Do not use sample values as secrets. Local D1 and Durable Object state is development data, not a production backup.
 
 The root `.dev.vars.example` contains installation and store-encryption settings. Optional model, knowledge and outbound settings are in `config/runtime.env.example`; append only the reviewed settings you need. Cloudflare feature gates are also explicitly disabled in `wrangler.jsonc`. Change those variables intentionally when enabling a verified capability.
 
-To inspect the authenticated UI without configuring email, stop Vite and run `npm run demo:local`. It works only with `APP_BASE_URL=http://127.0.0.1:5173`, a configured local identity secret and the repository's `dingbell-local-only` D1 placeholder. It generates a random password in ignored `.dev.vars.demo-account.json`, applies no remote command and creates one verified local owner. Restart Vite and use the printed credentials. Never copy this local database or account into a deployment.
+To inspect the authenticated UI without configuring email, stop Vite and run `pnpm run demo:local`. It works only with `APP_BASE_URL=http://127.0.0.1:5173`, a configured local identity secret and the repository's `dingbell-local-only` D1 placeholder. It generates a random password in ignored `.dev.vars.demo-account.json`, applies no remote command and creates one verified local owner. Restart Vite and use the printed credentials. Never copy this local database or account into a deployment.
 
 ### Updating the local Node UI
 
@@ -137,8 +137,8 @@ The order center, mode-qualified links, exact-order totals, product previews and
 4. Apply D1 migrations to the target database before deploying the matching Worker:
 
    ```sh
-   npm run build
-   npm run deploy:cloudflare
+   pnpm run build
+   pnpm run deploy:cloudflare
    ```
 
 5. Verify `/api/health`, `/api/setup`, authentication, D1 migration status, static assets and scheduled trigger configuration. Health only proves Worker liveness.
@@ -146,7 +146,7 @@ The order center, mode-qualified links, exact-order totals, product previews and
 
 The generated deployment config is under `dist/dingbell/`. Inspect it before deployment; a successful build is not deployment authorization.
 
-`deploy:cloudflare` requires a built configuration with a real D1 UUID and migrates the `DB` binding before upload. It compares the worker entry timestamp with bundled inputs (`src`, `public`, the Wrangler configs and the Cloudflare build dependencies) and refuses to run any remote command when a source file is newer than the build, so a stale `dist/` cannot ship silently. Existing retired data blocks deployment until the operator has stopped legacy admissions, backed up the database and explicitly supplies `--archive-retired`; original rows and schema are frozen and verified before deletion. A failure stops deployment. Do not apply retiring migrations directly with Wrangler; see [upgrade and rollback](10-upgrade-and-rollback.md). `npm run deploy:cloudflare -- --dry-run` bundles without remote migration or upload. Workers Builds can use `npm run build` and the detected `npm run deploy` commands. Its resource provisioning still needs verification through the actual deploy-button wizard; the isolated CLI check is documented separately.
+`deploy:cloudflare` requires a built configuration with a real D1 UUID and migrates the `DB` binding before upload. It compares the worker entry timestamp with bundled inputs (`src`, `public`, the Wrangler configs and the Cloudflare build dependencies) and refuses to run any remote command when a source file is newer than the build, so a stale `dist/` cannot ship silently. Existing retired data blocks deployment until the operator has stopped legacy admissions, backed up the database and explicitly supplies `--archive-retired`; original rows and schema are frozen and verified before deletion. A failure stops deployment. Do not apply retiring migrations directly with Wrangler; see [upgrade and rollback](10-upgrade-and-rollback.md). `pnpm run deploy:cloudflare -- --dry-run` bundles without remote migration or upload. Workers Builds can use `pnpm run build` and the detected `pnpm run deploy` commands. Its resource provisioning still needs verification through the actual deploy-button wizard; the isolated CLI check is documented separately.
 
 ## Secret and binding inventory
 

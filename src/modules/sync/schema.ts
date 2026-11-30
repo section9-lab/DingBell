@@ -27,3 +27,10 @@ export const storeSyncSource = sqliteTable('store_sync_source', {
   check('store_sync_source_valid',sql`${table.source} IN ('chat','products','fbs_postings','fbo_postings','fbp_postings')`),
   check('store_sync_source_counters_valid',sql`${table.epoch}>=0 AND ${table.failures}>=0`),
 ]);
+
+export const syncBootstrap=sqliteTable('sync_bootstrap',{
+ id:text('id').primaryKey(),startedAt:integer('started_at'),completedAt:integer('completed_at'),lastError:text('last_error'),
+},table=>[
+ check('sync_bootstrap_time_valid',sql`(${table.startedAt} IS NULL OR typeof(${table.startedAt})='integer' AND ${table.startedAt} BETWEEN 0 AND 8640000000000000)
+  AND (${table.completedAt} IS NULL OR typeof(${table.completedAt})='integer' AND ${table.completedAt} BETWEEN 0 AND 8640000000000000)`),
+]);

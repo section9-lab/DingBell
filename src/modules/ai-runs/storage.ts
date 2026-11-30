@@ -23,16 +23,16 @@ type Closure=v.InferOutput<typeof closureSchema>;
 type Payload={schemaVersion:1;run:AiWork;target:ReturnType<typeof target>;modelInput:ReturnType<typeof modelInput>};
 type Generation={sequence:number;claimedAt:number;usage:AiUsage|null;chargedMicros:number|null;settledAt:number|null};
 export type AiRunReader=(scope:ControlScope,runId:string)=>Promise<AiWork|null>;
-export interface AiExecution {id:string;budgetId:string;agent:'Support';instanceId:string;dispatchKey:string;payload:Payload;modelInput:Payload['modelInput'];config:Config;reservedMicros:number;perGenerationMicros:number;
+export interface AiExecution {id:string;agent:'Support';instanceId:string;dispatchKey:string;payload:Payload;modelInput:Payload['modelInput'];config:Config;reservedMicros:number;perGenerationMicros:number;
  createdAt:number;receipt:AiReceipt|null;closure:Closure|null;generations:Generation[];remainingReservedMicros:number;status:'open'|'unconfirmed'|'settled'}
-type Row={id:string;organizationId:string;storeId:string;conversationId:string;controllerId:string;budgetId:string;payload:string;payloadHash:string;config:string;perGenerationMicros:number;reservedMicros:number;maxGenerations:number;generations:number;createdAt:number;receipt:string|null;closure:string|null};
+type Row={id:string;organizationId:string;storeId:string;conversationId:string;controllerId:string;payload:string;payloadHash:string;config:string;perGenerationMicros:number;reservedMicros:number;maxGenerations:number;generations:number;createdAt:number;receipt:string|null;closure:string|null};
 const now = NOW_MS;
-const columns='r.id,r.organization_id AS organizationId,r.store_id AS storeId,r.conversation_id AS conversationId,r.controller_id AS controllerId,r.budget_id AS budgetId,r.payload,r.payload_hash AS payloadHash,r.config,r.per_generation_micros AS perGenerationMicros,r.reserved_micros AS reservedMicros,r.max_generations AS maxGenerations,r.generations,r.created_at AS createdAt,r.receipt,r.closure';
+const columns='r.id,r.organization_id AS organizationId,r.store_id AS storeId,r.conversation_id AS conversationId,r.controller_id AS controllerId,r.payload,r.payload_hash AS payloadHash,r.config,r.per_generation_micros AS perGenerationMicros,r.reserved_micros AS reservedMicros,r.max_generations AS maxGenerations,r.generations,r.created_at AS createdAt,r.receipt,r.closure';
 const where='r.id=? AND r.organization_id=? AND r.store_id=? AND r.conversation_id=? AND r.controller_id=?';
 function bound(scope:ControlScope,runId:string){v.parse(aiScopeSchema,scope);v.parse(v.pipe(v.string(),v.uuid()),runId);return [runId,scope.organizationId,scope.storeId,scope.conversationId,scope.controllerId];}
 export function freezeAiConfig(value:unknown){
  const input=v.parse(v.strictObject({model:v.unknown(),maxGenerations:generation}),value),config={model:freezeAiModelConfig(input.model),maxGenerations:input.maxGenerations};
- const per=estimateAiReservation(config.model),total=BigInt(per)*BigInt(config.maxGenerations);if(total>BigInt(Number.MAX_SAFE_INTEGER))throw new RangeError('AI_BUDGET_OVERFLOW');
+ const per=estimateAiReservation(config.model),total=BigInt(per)*BigInt(config.maxGenerations);if(total>BigInt(Number.MAX_SAFE_INTEGER))throw new RangeError('AI_RESERVATION_OVERFLOW');
  return {config,per,total:Number(total)};
 }
 function modelInput(run:AiWork){
@@ -78,21 +78,10 @@ export async function readAiExecution(db:D1Database,scope:ControlScope,runId:str
  const receipt=row.receipt===null?null:v.parse(receiptSchema,JSON.parse(row.receipt)),closure=row.closure===null?null:v.parse(closureSchema,JSON.parse(row.closure));
  if(closure&&(closure.instanceId!==`ai-support:${runId}`||closure.providerPermits!==generations.length||(closure.kind==='runtime_closed'?JSON.stringify(closure.receipt)!==JSON.stringify(receipt):receipt!==null)))throw new Error('AI_CLOSURE_INVALID');
  const unsettled=generations.filter(g=>g.usage===null).length;
- return {id:row.id,budgetId:row.budgetId,...payload.target,payload,modelInput:payload.modelInput,config:cost.config,reservedMicros:cost.total,perGenerationMicros:cost.per,
+ return {id:row.id,...payload.target,payload,modelInput:payload.modelInput,config:cost.config,reservedMicros:cost.total,perGenerationMicros:cost.per,
   createdAt:row.createdAt,receipt,closure,generations,remainingReservedMicros:(unsettled+(closure?0:row.maxGenerations-generations.length))*cost.per,status:closure?unsettled?'unconfirmed':'settled':'open'};
 }
 async function required(db:D1Database,scope:ControlScope,runId:string){const run=await readAiExecution(db,scope,runId);if(!run)throw new Error('AI_EXECUTION_NOT_FOUND');return run;}
-/**
- * AI budgets were removed from the product: no spend is reserved and no limit can refuse a run.
- * The `ai_execution.budget_id` foreign key still needs a stable row, so each organization keeps
- * one inert sentinel that is never read back.
- */
-const inertBudgetId='ai-unbounded-run';
-async function inertExecutionBudget(db:D1Database,organizationId:string){
- await db.prepare(`INSERT INTO ai_budget(id,organization_id,starts_at,ends_at,enabled,revision,limit_micros,max_runs)
-  VALUES(?,?,0,8640000000000000,1,0,9007199254740991,1000000) ON CONFLICT(id) DO NOTHING`).bind(inertBudgetId,organizationId).run();
- return inertBudgetId;
-}
 export async function reserveAiExecution(db:D1Database,read:AiRunReader,scope:ControlScope,runId:string,value:unknown):Promise<{outcome:'reserved'|'existing'|'conflict'|'unavailable'|'pricing_unavailable';run?:AiExecution}>{
  scope=v.parse(aiScopeSchema,scope);
  bound(scope,runId);let cost:ReturnType<typeof freezeAiConfig>;try{cost=freezeAiConfig(value);}catch{return {outcome:'pricing_unavailable'};}
@@ -102,11 +91,11 @@ export async function reserveAiExecution(db:D1Database,read:AiRunReader,scope:Co
  if(!phaseConfig(run,cost.config))return {outcome:'pricing_unavailable'};
  if(JSON.stringify(bound(run.scope,run.request.runId))!==JSON.stringify(bound(scope,runId))||Date.now()>=run.deadlineAt)return {outcome:'unavailable'};
  const payload:Payload={schemaVersion:1,run,target:target(runId),modelInput:modelInput(run)},encoded=JSON.stringify(payload);if(new TextEncoder().encode(encoded).length>98304)throw new Error('AI_INPUT_LIMIT');
- const hash=await knowledgeHash({payload,config:cost.config}),budgetId=await inertExecutionBudget(db,scope.organizationId);
+ const hash=await knowledgeHash({payload,config:cost.config});
  const reserved=cost.per*cost.config.maxGenerations;if(!Number.isSafeInteger(reserved))return {outcome:'pricing_unavailable'};
- const inserted=await db.prepare(`INSERT INTO ai_execution(id,organization_id,store_id,conversation_id,controller_id,budget_id,payload,payload_hash,config,per_generation_micros,reserved_micros,max_generations,created_at)
-   SELECT ?,?,?,?,?,?,?,?,?,?,?,?,${now} FROM (SELECT ? AS value) plan WHERE ${currentPayload} ON CONFLICT(id) DO NOTHING RETURNING id`)
-  .bind(...bound(scope,runId),budgetId,encoded,hash,JSON.stringify(cost.config),cost.per,reserved,cost.config.maxGenerations,encoded).first();
+ const inserted=await db.prepare(`INSERT INTO ai_execution(id,organization_id,store_id,conversation_id,controller_id,payload,payload_hash,config,per_generation_micros,reserved_micros,max_generations,created_at)
+   SELECT ?,?,?,?,?,?,?,?,?,?,?,${now} FROM (SELECT ? AS value) plan WHERE ${currentPayload} ON CONFLICT(id) DO NOTHING RETURNING id`)
+  .bind(...bound(scope,runId),encoded,hash,JSON.stringify(cost.config),cost.per,reserved,cost.config.maxGenerations,encoded).first();
  const saved=await readAiExecution(db,scope,runId);
  if(saved)return JSON.stringify(saved.config)===JSON.stringify(cost.config)?{outcome:inserted?'reserved':'existing',run:saved}:{outcome:'conflict'};
  return {outcome:'unavailable'};

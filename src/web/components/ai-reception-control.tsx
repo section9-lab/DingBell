@@ -9,7 +9,7 @@ import { Button } from './ui/button';
 import { Spinner } from './ui/spinner';
 
 const denied = (e: unknown): e is ApiError => e instanceof ApiError && ['UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND'].includes(e.code);
-const rejected = new Set(['INVALID_REQUEST', 'ORIGIN_REJECTED', 'IDENTITY_NOT_CONFIGURED', 'AI_DISABLED', 'AI_NOT_CONFIGURED', 'AI_BUDGET_UNAVAILABLE', 'AI_POLICY_DRAFT_ONLY', 'AI_POLICY_UNPUBLISHED', 'AI_RECEPTION_UNAVAILABLE', 'CONVERSATION_CHANGED', 'COMMAND_CONFLICT']);
+const rejected = new Set(['INVALID_REQUEST', 'ORIGIN_REJECTED', 'IDENTITY_NOT_CONFIGURED', 'AI_DISABLED', 'AI_NOT_CONFIGURED', 'AI_POLICY_DRAFT_ONLY', 'AI_POLICY_UNPUBLISHED', 'AI_RECEPTION_UNAVAILABLE', 'CONVERSATION_CHANGED', 'COMMAND_CONFLICT']);
 function storage() { try { return window.sessionStorage; } catch { return null; } }
 
 /** 开启 AI 托管：让 AI 按回复策略接待此后的新消息。 */

@@ -72,7 +72,7 @@ export async function runPushPage(env:SyncBindings&{DB:D1Database},scope:SyncSco
   }
   if(hint.kind==='products'){
    const ids=[...(hint.productIds??[])];
-   for(const sku of hint.skus??[]){const matches=(await db.prepare('SELECT DISTINCT product_id AS id FROM product_sku WHERE organization_id=? AND store_id=? AND sku=? LIMIT 2').bind(scope.orgId,scope.storeId,sku).all<{id:string}>()).results;if(matches.length!==1)throw new Error('product_identity_unresolved');ids.push(matches[0]!.id);}
+   for(const sku of hint.skus??[]){const matches=(await db.prepare(`SELECT DISTINCT product_id AS id FROM product_alias WHERE organization_id=? AND store_id=? AND kind='sku' AND alias=? LIMIT 2`).bind(scope.orgId,scope.storeId,sku).all<{id:string}>()).results;if(matches.length!==1)throw new Error('product_identity_unresolved');ids.push(matches[0]!.id);}
    const all=[...new Set(ids)],offset=job.progress.offset??0,requested=all.slice(offset,offset+100);if(!requested.length)throw new Error('product_identity_unresolved');
    if(job.progress.phase!=='listing'){
     const page=await readOzonProductDetails(credentials,{productIds:requested},options.fetcher,signal);

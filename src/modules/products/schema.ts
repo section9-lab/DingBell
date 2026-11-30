@@ -17,8 +17,11 @@ export const productSyncCursor = sqliteTable('product_sync_cursor', {
 
 export const product = sqliteTable('product', {
   id: text('id').notNull(), organizationId: text('organization_id').notNull(), storeId: text('store_id').notNull(),
-  listing: text('listing').notNull(), listObservedAt: integer('list_observed_at').notNull(), listSourceUpdatedAt: integer('list_source_updated_at'),
-  facts: text('facts'), factsObservedAt: integer('facts_observed_at'), factsSourceUpdatedAt: integer('facts_source_updated_at'),
+  listing: text('listing').notNull(), listObservedAt: integer('list_observed_at').notNull(),
+  facts: text('facts'), factsObservedAt: integer('facts_observed_at'),
+  offerId: text('offer_id'), sku: text('sku'), name: text('name'), price: text('price'), currency: text('currency'),
+  archived: integer('archived'), listedAt: integer('listed_at'), primaryImage: text('primary_image'),
+  hasFboStocks: integer('has_fbo_stocks'), hasFbsStocks: integer('has_fbs_stocks'),
   // Platform variant grouping. A model covers the color/size variants of one item, but Ozon only
   // reports it in the details response, so it is stored beside the facts rather than inside them.
   modelId: text('model_id'),
@@ -34,13 +37,16 @@ export const product = sqliteTable('product', {
   uniqueIndex('product_scope_unique').on(table.storeId, table.organizationId, table.id),
   index('product_detail_due_idx').on(table.storeId, table.detailEpoch, table.detailState, table.detailDueAt, table.id),
   index('product_model_idx').on(table.storeId, table.modelId).where(sql`${table.modelId} IS NOT NULL`),
+  index('product_offer_idx').on(table.organizationId, table.storeId, table.offerId),
+  index('product_sku_idx').on(table.organizationId, table.storeId, table.sku),
+  index('product_listed_idx').on(table.organizationId, table.storeId, table.listedAt),
+  index('product_archived_idx').on(table.organizationId, table.storeId, table.archived, table.id),
+  index('product_price_idx').on(sql`CAST(${table.price} AS REAL)`),
   check('product_listing_json', sql`json_valid(${table.listing}) AND json_type(${table.listing})='object'`),
   check('product_facts_json', sql`${table.facts} IS NULL OR (json_valid(${table.facts}) AND json_type(${table.facts})='object')`),
   check('product_stock_has_stock_valid', sql`${table.stockHasStock} IS NULL OR ${table.stockHasStock} IN (0,1)`),
   check('product_detail_state_valid', sql`${table.detailState} IN ('pending','complete','error')`),
   check('product_detail_counters_valid', sql`${table.detailEpoch}>0 AND ${table.detailGeneration}>0 AND ${table.detailRevision}>=0 AND ${table.detailAttempt} BETWEEN 0 AND 3`),
-  // Ozon list/detail source timestamp semantics have not been established.
-  check('product_source_time_unknown', sql`${table.listSourceUpdatedAt} IS NULL AND ${table.factsSourceUpdatedAt} IS NULL`),
 ]);
 
 // Per-source stock quantities observed in the same details response. Rows are replaced per product
@@ -73,6 +79,8 @@ export const productServiceProfile = sqliteTable('product_service_profile', {
 }, table => [
   primaryKey({ columns: [table.storeId, table.productId] }),
   foreignKey({ columns: [table.storeId, table.organizationId, table.productId], foreignColumns: [product.storeId, product.organizationId, product.id] }).onDelete('cascade'),
+  index('product_profile_attributes_due_idx').on(table.storeId,table.organizationId,table.attributesDueAt,table.productId).where(sql`${table.attributesState}='pending'`),
+  index('product_profile_description_due_idx').on(table.storeId,table.organizationId,table.descriptionDueAt,table.productId).where(sql`${table.descriptionState}='pending'`),
   check('product_service_profile_description_state', sql`${table.descriptionState} IN ('pending','complete','unavailable')`),
   check('product_service_profile_attributes_state', sql`${table.attributesState} IN ('pending','complete','unavailable')`),
   check('product_service_profile_attempts', sql`${table.descriptionAttempt} BETWEEN 0 AND 3 AND ${table.attributesAttempt} BETWEEN 0 AND 3`),
@@ -92,25 +100,24 @@ export const productCategoryAttribute = sqliteTable('product_category_attribute'
 export const productSourceSnapshot = sqliteTable('product_source_snapshot', {
   id: text('id').primaryKey(), organizationId: text('organization_id').notNull(), storeId: text('store_id').notNull(),
   productId: text('product_id').notNull(), facts: text('facts').notNull(), observedAt: integer('observed_at').notNull(),
-  sourceUpdatedAt: integer('source_updated_at'),
 }, table => [
   foreignKey({ columns: [table.storeId, table.organizationId, table.productId], foreignColumns: [product.storeId, product.organizationId, product.id] }).onDelete('cascade'),
   index('product_snapshot_history_idx').on(table.organizationId, table.storeId, table.productId, table.observedAt, table.id),
   uniqueIndex('product_snapshot_scope_unique').on(table.organizationId, table.storeId, table.productId, table.id),
   check('product_snapshot_facts_json', sql`json_valid(${table.facts}) AND json_type(${table.facts})='object'`),
-  check('product_snapshot_source_time_unknown', sql`${table.sourceUpdatedAt} IS NULL`),
 ]);
 
 // Merchant-maintained sourcing facts (supply channel and purchase price). These are entered
 // by the company, never read from Ozon, and never mixed into the synced product facts.
 export const productSourcing = sqliteTable('product_sourcing', {
   organizationId: text('organization_id').notNull(), storeId: text('store_id').notNull(), productId: text('product_id').notNull(),
-  supplySource: text('supply_source'), purchasePrice: text('purchase_price'), purchaseCurrency: text('purchase_currency'),
+  supplySource: text('supply_source'), purchaseUrl: text('purchase_url'), purchasePrice: text('purchase_price'), purchaseCurrency: text('purchase_currency'),
   updatedAt: integer('updated_at').notNull(), updatedBy: text('updated_by').notNull(),
 }, table => [
   primaryKey({ columns: [table.storeId, table.productId] }),
   foreignKey({ columns: [table.storeId, table.organizationId, table.productId], foreignColumns: [product.storeId, product.organizationId, product.id] }).onDelete('cascade'),
   check('product_sourcing_source_length', sql`${table.supplySource} IS NULL OR (length(${table.supplySource}) BETWEEN 1 AND 200)`),
+  check('product_sourcing_url_length', sql`${table.purchaseUrl} IS NULL OR length(${table.purchaseUrl}) BETWEEN 1 AND 2048`),
   check('product_sourcing_price_format', sql`${table.purchasePrice} IS NULL OR (length(${table.purchasePrice})<=14 AND ${table.purchasePrice} GLOB '[0-9]*' AND ${table.purchaseCurrency} IS NOT NULL)`),
   check('product_sourcing_currency_format', sql`${table.purchaseCurrency} IS NULL OR (length(${table.purchaseCurrency})=3 AND ${table.purchaseCurrency}=upper(${table.purchaseCurrency}) AND ${table.purchaseCurrency} GLOB '[A-Z][A-Z][A-Z]')`),
   check('product_sourcing_updated_valid', sql`${table.updatedAt}>=0 AND length(${table.updatedBy})>0`),
@@ -149,23 +156,6 @@ export const productCosting = sqliteTable('product_costing', {
 // Translation from a merchant spreadsheet row to the platform product identity. The sheet key is
 // the row number, not the product name: names repeat with different costs and change freely. One
 // row may cover several platform variants (color/size), so the row maps to a set of products.
-export const productNameMap = sqliteTable('product_name_map', {
-  organizationId: text('organization_id').notNull(), storeId: text('store_id').notNull(),
-  sheetRow: integer('sheet_row').notNull(),
-  sheetName: text('sheet_name').notNull(),
-  offerId: text('offer_id'), productId: text('product_id').notNull(),
-  updatedAt: integer('updated_at').notNull(), updatedBy: text('updated_by').notNull(),
-}, table => [
-  primaryKey({ columns: [table.storeId, table.sheetRow, table.productId] }),
-  foreignKey({ columns: [table.storeId, table.organizationId, table.productId], foreignColumns: [product.storeId, product.organizationId, product.id] }).onDelete('cascade'),
-  index('product_name_map_product_idx').on(table.organizationId, table.storeId, table.productId),
-  uniqueIndex('product_name_map_offer_unique').on(table.storeId, table.offerId).where(sql`${table.offerId} IS NOT NULL`),
-  check('product_name_map_row_valid', sql`${table.sheetRow}>0`),
-  check('product_name_map_name_length', sql`length(${table.sheetName}) BETWEEN 1 AND 200`),
-  check('product_name_map_offer_length', sql`${table.offerId} IS NULL OR (length(${table.offerId}) BETWEEN 1 AND 200)`),
-  check('product_name_map_updated_valid', sql`${table.updatedAt}>=0 AND length(${table.updatedBy})>0`),
-]);
-
 // Frozen purchase facts captured when a posting completes. Written once from the costing version
 // valid at order time and never rewritten (enforced by trigger in the migration), so per-order
 // profit stays reproducible. Postings live in fbo_posting/fbp_posting and are referenced
@@ -192,12 +182,27 @@ export const postingCostSnapshot = sqliteTable('posting_cost_snapshot', {
 ]);
 
 // Indexed projection of the current imported snapshots, maintained by SQL triggers.
-export const productSku = sqliteTable('product_sku', {
+export const productAlias = sqliteTable('product_alias', {
   organizationId: text('organization_id').notNull(), storeId: text('store_id').notNull(),
-  sku: text('sku').notNull(), productId: text('product_id').notNull(), source: text('source').notNull(),
+  kind: text('kind').notNull(), alias: text('alias').notNull(), productId: text('product_id').notNull(), source: text('source').notNull(),
 }, table => [
-  primaryKey({columns:[table.organizationId,table.storeId,table.sku,table.productId,table.source]}),
-  foreignKey({columns:[table.storeId,table.organizationId,table.productId],foreignColumns:[product.storeId,product.organizationId,product.id]}).onDelete('cascade'),
-  index('product_sku_product_idx').on(table.storeId,table.productId),
-  check('product_sku_source_valid',sql`${table.source} IN ('list','details')`),
+  primaryKey({ columns: [table.organizationId, table.storeId, table.kind, table.alias, table.productId, table.source] }),
+  foreignKey({ columns: [table.storeId, table.organizationId, table.productId], foreignColumns: [product.storeId, product.organizationId, product.id] }).onDelete('cascade'),
+  index('product_alias_lookup_idx').on(table.organizationId, table.storeId, table.kind, table.alias),
+  index('product_alias_product_idx').on(table.organizationId, table.storeId, table.productId),
+  check('product_alias_kind_valid', sql`${table.kind} IN ('sku','offer')`),
+  check('product_alias_source_valid', sql`${table.source} IN ('list','details','merchant')`),
+]);
+
+export const productSyncState = sqliteTable('product_sync_state', {
+  organizationId: text('organization_id').notNull(), storeId: text('store_id').notNull(), productId: text('product_id').notNull(),
+  epoch: integer('epoch').notNull(), generation: integer('generation').notNull().default(1), revision: integer('revision').notNull().default(0),
+  state: text('state').notNull().default('pending'), attempt: integer('attempt').notNull().default(0),
+  dueAt: integer('due_at').notNull(), error: text('error'),
+}, table => [
+  primaryKey({ columns: [table.storeId, table.productId] }),
+  foreignKey({ columns: [table.storeId, table.organizationId, table.productId], foreignColumns: [product.storeId, product.organizationId, product.id] }).onDelete('cascade'),
+  index('product_sync_state_due_idx').on(table.storeId, table.epoch, table.state, table.dueAt, table.productId),
+  check('product_sync_state_state_valid', sql`${table.state} IN ('pending','complete','error')`),
+  check('product_sync_state_counters_valid', sql`${table.epoch}>0 AND ${table.generation}>0 AND ${table.revision}>=0 AND ${table.attempt} BETWEEN 0 AND 3`),
 ]);

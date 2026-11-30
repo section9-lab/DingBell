@@ -1,6 +1,6 @@
 # Third-party notices
 
-Generated/reviewed against `package-lock.json` on 2026-11-14. This file records direct packages and design assets; `npm run licenses:check` validates every locked installed package has declared license metadata and emits the machine-readable inventory under `dist/compliance/`. Package license files remain authoritative.
+Generated/reviewed against `pnpm-lock.yaml` on 2026-11-14. This file records direct packages and design assets; `pnpm run licenses:check` validates every locked installed package has declared license metadata and emits the machine-readable inventory under `dist/compliance/`. Package license files remain authoritative.
 
 DingBell source code is licensed under [MIT](LICENSE), as approved on 2026-10-29. Dependencies retain their respective licenses. Platform adapter inventories include the independent lockfiles in `packages/agent-runtime`, `deploy/cloudflare` and `deploy/vercel`.
 
@@ -41,7 +41,7 @@ DingBell source code is licensed under [MIT](LICENSE), as approved on 2026-10-29
 
 ## Direct development packages
 
-Cloudflare Vite plugin, Workers types, Miniflare, Wrangler, Vite, React Vite plugin, Tailwind CSS tooling, shadcn CLI, Drizzle Kit, Better Auth CLI packages, TypeScript and type packages declare MIT, Apache-2.0, or `MIT OR Apache-2.0` in their locked package metadata. Playwright declares Apache-2.0. Exact names, versions, resolved integrity and transitive packages are produced by `npm run licenses:check`; do not use this summary instead of that inventory for a release review.
+Cloudflare Vite plugin, Workers types, Miniflare, Wrangler, Vite, React Vite plugin, Tailwind CSS tooling, shadcn CLI, Drizzle Kit, Better Auth CLI packages, TypeScript and type packages declare MIT, Apache-2.0, or `MIT OR Apache-2.0` in their locked package metadata. Playwright declares Apache-2.0. Exact names, versions, resolved integrity and transitive packages are produced by `pnpm run licenses:check`; do not use this summary instead of that inventory for a release review.
 
 ## Design, fonts, and icons
 

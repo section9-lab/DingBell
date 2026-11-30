@@ -16,7 +16,6 @@ async function setup(page:Page){
     await post('/reply-policies',{id:policyId,config:{kind:'automatic',name:`合成自动接待 ${stage}`,storeIds:[storeId],priority:50,stage,mode:'automatic',language:'customer',tone:'concise',instructions:''}});
     await post(`/reply-policies/${policyId}/test`,{expectedVersion:1});await post(`/reply-policies/${policyId}/publish`,{expectedVersion:2});
   }
-  const budgetId=crypto.randomUUID(),startsAt=Math.floor(Date.now()/86400000)*86400000;await post('/ai-budgets',{id:budgetId,action:'create',startsAt,endsAt:startsAt+86400000,limitMicros:2000000,maxRuns:10});await post('/ai-budgets',{id:crypto.randomUUID(),action:'set_enabled',budgetId,expectedRevision:0,enabled:true});
   const path=`/conversations/${history.id}`,url=`${app.baseURL}/workspace/messages?${new URLSearchParams({store:storeId,conversation:history.id})}`;
   await page.goto(url);return {app,post,path,url};
  }catch(error){await app.close();throw error;}

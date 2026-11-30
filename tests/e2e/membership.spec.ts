@@ -148,13 +148,12 @@ test('removing a member invalidates the old company session while preserving acc
     await expect(page.getByRole('cell', { name: 'member@example.invalid', exact: true })).toHaveCount(0);
     expect((await member.request.get(`${application.baseURL}/api/companies/company-a`)).status()).toBe(404);
     const remaining = await companies(member, application);
-    expect(remaining.activeCompanyId).toBe(null);
+    expect(remaining.activeCompanyId).toBe('company-b');
     expect(remaining.companies).toEqual([expect.objectContaining({ id: 'company-b', role: 'member' })]);
     await member.reload();
-    await expect(member.getByRole('heading', { name: '选择公司', exact: true })).toBeVisible();
-    await expect(member.getByRole('button', { name: '测试公司 A', exact: true })).toHaveCount(0);
-    await member.getByRole('button', { name: '测试公司 B', exact: true }).click();
+    // One remaining workspace is opened directly; there is nothing to choose.
     await expect(member.getByRole('heading', { name: '公司工作区', exact: true })).toBeVisible();
+    await expect(member.getByRole('button', { name: '测试公司 A', exact: true })).toHaveCount(0);
     expect((await member.request.get(`${application.baseURL}/api/companies/company-b`)).status()).toBe(200);
   } finally { await context.close(); }
 });

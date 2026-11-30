@@ -110,12 +110,10 @@ export async function readMessageContext(
       ? []
       : (
           await db
-            .prepare(`SELECT product.id,COALESCE(json_extract(facts,'$.offerId'),json_extract(listing,'$.offerId')) AS offerId,
-      json_extract(facts,'$.name') AS name,json_extract(facts,'$.price') AS price,json_extract(facts,'$.currency') AS currency,
-      json_extract(facts,'$.archived') AS archived,json_extract(facts,'$.primaryImage') AS primaryImage,product.list_observed_at AS listObservedAt,product.facts_observed_at AS factsObservedAt,
+            .prepare(`SELECT product.id,offer_id AS offerId,name,price,currency,archived,primary_image AS primaryImage,product.list_observed_at AS listObservedAt,product.facts_observed_at AS factsObservedAt,
       CASE WHEN MIN(alias.source)!=MAX(alias.source) THEN 'both' ELSE MIN(alias.source) END AS skuSource
-    FROM product_sku AS alias JOIN product ON product.id=alias.product_id AND product.store_id=alias.store_id AND product.organization_id=alias.organization_id
-    WHERE alias.organization_id=? AND alias.store_id=? AND alias.sku=? GROUP BY product.id ORDER BY product.id LIMIT 2`)
+    FROM product_alias AS alias JOIN product ON product.id=alias.product_id AND product.store_id=alias.store_id AND product.organization_id=alias.organization_id
+    WHERE alias.organization_id=? AND alias.store_id=? AND alias.kind='sku' AND alias.alias=? GROUP BY product.id ORDER BY product.id LIMIT 2`)
             .bind(actor.orgId, storeId, sku)
             .all<ProductRow>()
         ).results;
@@ -171,10 +169,10 @@ export async function readMessageContext(
           json_extract(item.value,'$.sku') AS sku,json_extract(item.value,'$.offerId') AS offerId,json_extract(item.value,'$.name') AS sourceName
         FROM snapshots JOIN json_each(snapshots.facts,'$.products') item WHERE snapshots.facts IS NOT NULL
       ) SELECT candidates.orderId,candidates.sku,candidates.offerId,
-        COALESCE(CASE WHEN COUNT(DISTINCT product.id)=1 THEN MAX(json_extract(product.facts,'$.name')) END,candidates.sourceName) AS name,
+        COALESCE(CASE WHEN COUNT(DISTINCT product.id)=1 THEN MAX(product.name) END,candidates.sourceName) AS name,
         CASE WHEN COUNT(DISTINCT product.id)=1 THEN MAX(product.id) END AS productId,
-        CASE WHEN COUNT(DISTINCT product.id)=1 THEN MAX(json_extract(product.facts,'$.primaryImage')) END AS primaryImage
-      FROM candidates LEFT JOIN product_sku alias ON alias.organization_id=? AND alias.store_id=? AND alias.sku=candidates.sku
+        CASE WHEN COUNT(DISTINCT product.id)=1 THEN MAX(product.primary_image) END AS primaryImage
+      FROM candidates LEFT JOIN product_alias alias ON alias.organization_id=? AND alias.store_id=? AND alias.kind='sku' AND alias.alias=candidates.sku
       LEFT JOIN product ON product.organization_id=alias.organization_id AND product.store_id=alias.store_id AND product.id=alias.product_id
       GROUP BY candidates.fulfillmentType,candidates.orderId,candidates.postingNumber,candidates.position,candidates.sku,candidates.offerId,candidates.sourceName
       ORDER BY candidates.orderId,candidates.postingNumber,candidates.fulfillmentType,candidates.position LIMIT 1`)

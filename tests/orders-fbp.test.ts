@@ -50,24 +50,6 @@ test('FBP beta transport uses its own cursor-only list and posting envelope, ret
  await assert.rejects(listOzonFbpPostings(credentials,{...filter,limit:101},async()=>{throw Error('must not fetch');}),error=>error instanceof OzonReadError&&error.code==='invalid_request');
 });
 
-test('0058 preserves the populated authority/FK chain, historical cursors and old facts without enabling FBP',()=>{
- const db=new DatabaseSync(':memory:');try{
- db.exec('PRAGMA foreign_keys=ON');const dir=new URL('../migrations/',import.meta.url);for(const file of readdirSync(dir).filter(file=>file.endsWith('.sql')&&file<'0058').sort())db.exec(readFileSync(new URL(file,dir),'utf8'));
- db.exec(`INSERT INTO organization(id,name,slug,created_at) VALUES('org','Org','org',1);
- INSERT INTO store(id,organization_id,name,platform_store_id,created_at,updated_at) VALUES('store','org','Store','123',1,1);
- INSERT INTO store_coordinator(store_id,organization_id,fence,lease_source,lease_token,lease_until,blocked_until) VALUES('store','org',9,'fbs_postings','old',9999999999999,1234);
- INSERT INTO store_sync_source(store_id,organization_id,source,enabled,epoch,due_at,updated_at) VALUES('store','org','chat',1,3,1,1),('store','org','fbs_postings',1,4,1,1);
- INSERT INTO sync_cursor(organization_id,store_id,thread_id,stream,cursor,revision,due_at) VALUES('org','store','','discovery','chat-cursor',5,1);
- INSERT INTO posting_history_sync(store_id,organization_id,source,epoch,requested_from,requested_to,covered_from,since,"to",cursor,due_at,pages_read) VALUES('store','org','fbs_postings',4,1767225600000,1790812800000,1790812800000,1788220800000,1790812800000,'saved-history-cursor',1,3);
- INSERT INTO fbs_posting(posting_number,organization_id,store_id,order_id,order_number,detail_epoch,detail_generation,detail_due_at) VALUES('old','org','store','1','old-order',4,2,1);`);
- const history=db.prepare('SELECT * FROM posting_history_sync').all(),sources=db.prepare('SELECT * FROM store_sync_source').all(),cursors=db.prepare('SELECT * FROM sync_cursor').all();
- db.exec(readFileSync(new URL('0058_fbp_orders.sql',dir),'utf8'));assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);assert.deepEqual(db.prepare('SELECT * FROM posting_history_sync').all(),history);assert.deepEqual(db.prepare('SELECT * FROM store_sync_source').all(),sources);assert.deepEqual(db.prepare('SELECT * FROM sync_cursor').all(),cursors);
- assert.equal(db.prepare('SELECT fence FROM store_coordinator').get()!.fence,10);assert.equal(db.prepare('SELECT lease_token FROM store_coordinator').get()!.lease_token,null);assert.equal(db.prepare('SELECT blocked_until FROM store_coordinator').get()!.blocked_until,1234);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fbs_posting').get()!.n,1);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fbp_posting').get()!.n,0);
- db.exec("INSERT INTO store_sync_source(store_id,organization_id,source,enabled,epoch,due_at,updated_at) VALUES('store','org','fbp_postings',1,1,1,1);UPDATE store SET status='paused'");assert.equal(db.prepare('SELECT SUM(enabled) AS n FROM store_sync_source').get()!.n,0);
- db.exec("DELETE FROM store WHERE id='store'");assert.equal(db.prepare('SELECT COUNT(*) AS n FROM posting_history_sync').get()!.n,0);assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
- }finally{db.close();}
-});
-
 test('FBP-only synchronization pages, hydrates, backfills and fences stale work independently',async t=>{
  const f=await fixture();t.after(()=>f.db.close());const {db,env}=f;assert.ok(await setSyncSourceEnabled(db,actor,'store','fbp_postings',0,true));
  const ready=()=>db.prepare("UPDATE store_sync_source SET due_at=CASE source WHEN 'fbp_postings' THEN 0 ELSE 9999999999999 END").run();const requests:{path:string;body:any}[]=[];

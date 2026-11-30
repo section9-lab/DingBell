@@ -120,12 +120,12 @@ test('an audit acknowledgement failure is recoverable from durable provenance wi
   assert.equal((await (await f.request('/product-import', command)).json() as any).status, 'already_imported');
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS count FROM knowledge_revision').get()!.count, 1);
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS count FROM knowledge_product_source').get()!.count, 1);
-  assert.throws(() => f.sqlite.exec('UPDATE knowledge_product_source SET revision=2'), /immutable/);
-  assert.throws(() => f.sqlite.exec("UPDATE product_source_snapshot SET facts='{}'"), /immutable/);
-  assert.throws(() => f.sqlite.exec('DELETE FROM product_source_snapshot'), /immutable/);
+  assert.throws(() => f.sqlite.exec('UPDATE knowledge_product_source SET revision=2'), /IMMUTABLE/i);
+  assert.throws(() => f.sqlite.exec("UPDATE product_source_snapshot SET facts='{}'"), /IMMUTABLE/i);
+  assert.throws(() => f.sqlite.exec('DELETE FROM product_source_snapshot'), /IMMUTABLE/i);
   assert.equal((await f.request(`/${preview.documentId}/draft`, { expectedVersion: 1, title: 'Edited', source: { format: 'product', facts: [{ label: 'Width', value: '26 cm' }] } })).status, 200);
   assert.throws(() => f.sqlite.exec(`INSERT OR REPLACE INTO knowledge_product_source
-    SELECT organization_id,document_id,2,store_id,product_id,snapshot_id FROM knowledge_product_source`), /immutable/);
+    SELECT organization_id,document_id,2,store_id,product_id,snapshot_id FROM knowledge_product_source`), /IMMUTABLE/i);
   f.sqlite.prepare('DELETE FROM knowledge_document WHERE id=?').run(preview.documentId);
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS count FROM knowledge_product_source').get()!.count, 0);
 });

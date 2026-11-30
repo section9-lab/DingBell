@@ -1,3 +1,5 @@
+import {StorePushPanel} from '../components/store-push-panel';
+import {readPush} from '../lib/ozon-push-api';
 import { workspaceRoutes } from '../lib/routes';
 import { canManageCompany } from '../lib/roles';
 import { useRef, useState } from 'react';
@@ -9,8 +11,6 @@ import { readStore, readStores, updateStore } from '../lib/stores-api';
 import { storeQueryKey, storesQueryKey } from '../lib/query-keys';
 import { StoreCredentialsDialog, StoreGrantsDialog, StorePlatformDialog, StoreStateDialog, type StoreChange } from '../components/store-dialogs';
 import { StoreSyncPanel } from '../components/store-sync-panel';
-import {StorePushPanel} from '../components/store-push-panel';
-import {readPush} from '../lib/ozon-push-api';
 import { ErrorNotice } from '../components/identity-shared';
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
 import { Badge } from '../components/ui/badge';
@@ -33,16 +33,16 @@ const reasons: Record<string, string> = {
   invalid_response: '平台响应未能确认能力', redirect_refused: '平台返回重定向，未继续请求', provider_unavailable: '平台暂未确认能力',
 };
 
-export function StoresPage({ company, refresh }: { company: Company; refresh: (notice?: unknown) => Promise<void> }) {
+export function StoresPage({ company, refresh, local = false }: { company: Company; refresh: (notice?: unknown) => Promise<void>; local?: boolean }) {
   const { date, timeZone } = useCompanySettings();
   const management = canManageCompany(company.role);
   const [search, setSearch] = useSearchParams();
   const selectedId = search.get('store');
   const [offset, setOffset] = useState(0);
   const stores = useQuery({ queryKey: storesQueryKey(company.id, offset), queryFn: ({ signal }) => readStores(company.id, offset, signal) });
+  const push=useQuery({queryKey:['store-push',company.id,selectedId],queryFn:({signal})=>readPush(company.id,selectedId!,signal),enabled:!!selectedId&&!local});
+  const pushDriven=!local&&!!push.data?.push.cutoverAt,pushActive=push.data?.push.mode==='active';
   const detail = useQuery({ queryKey: storeQueryKey(company.id, selectedId ?? ''), queryFn: ({ signal }) => readStore(company.id, selectedId!, signal), enabled: !!selectedId });
-  const push=useQuery({queryKey:['store-push',company.id,selectedId],queryFn:({signal})=>readPush(company.id,selectedId!,signal),enabled:!!selectedId});
-  const pushDriven=!!push.data?.push.cutoverAt,pushActive=push.data?.push.mode==='active';
   const [dialog, setDialog] = useState<'platform' | 'create' | 'credentials' | 'grants' | 'paused' | 'unverified' | 'disconnected' | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -77,6 +77,8 @@ export function StoresPage({ company, refresh }: { company: Company; refresh: (n
       <Button className="w-fit" variant="ghost" disabled={pending} onClick={() => setSearch({})}><ArrowLeft data-icon="inline-start" />返回店铺列表</Button>
       {detail.isPending ? <LoadingState>正在读取店铺详情…</LoadingState> : detail.isError || !store ? <ErrorNotice error={detail.error} /> : <>
         <div className="flex flex-col gap-4">
+          {!local && <StorePushPanel key={store.id} companyId={company.id} storeId={store.id} management={management} configured={stores.data.configured}/>}
+        {local && <Alert><AlertTitle>本机定时同步</AlertTitle><AlertDescription>桌面版不使用 Ozon Push 回调：应用启动后每 60 秒检查一次店铺消息、商品和订单，只读取平台事实，不依赖公网地址。下面各来源可以单独启用或停止，进度均保存在本机。</AlertDescription></Alert>}
           <div className="flex flex-wrap items-start justify-between gap-3"><div className="flex min-w-0 flex-col gap-2"><h2 className="break-words text-xl font-semibold">{store.name}</h2><p className="break-all text-sm text-muted-foreground">Ozon · Client ID {store.platformStoreId}</p></div><Badge variant="outline">{statuses[store.status]}</Badge></div>
           <p className="text-sm text-muted-foreground">{store.hasCredentials ? `凭证已加密保存 · 第 ${store.credentialVersion} 版` : '未保存凭证'} · 上次检查：{date(store.checkedAt, '尚未检查')}</p>
           {store.hasCredentials&&<p role="status" aria-label="凭证保存状态" className="text-sm text-muted-foreground">API Key 已加密保存（第 {store.credentialVersion} 版），刷新或重启后可继续复用，不需要再次填写。页面不回显原 Key。</p>}
@@ -97,7 +99,6 @@ export function StoresPage({ company, refresh }: { company: Company; refresh: (n
             <Button variant="ghost" disabled={pending} onClick={() => void detail.refetch()} aria-label="刷新店铺状态"><RefreshCw data-icon="inline-start" />刷新</Button>
           </div>}
         </div>
-        <StorePushPanel key={store.id} companyId={company.id} storeId={store.id} management={management} configured={stores.data.configured}/>
         <StoreSyncPanel pushDriven={pushDriven} pushActive={pushActive} companyId={company.id} storeId={store.id} management={management} pending={pending} change={change} refresh={refresh}
           canEnable={store.hasCredentials && ['verified', 'partial'].includes(store.status) && ['auth', 'chats_read'].every(code => store.capabilities.some(capability => capability.code === code && capability.status === 'available'))} />
         <StoreSyncPanel pushDriven={pushDriven} pushActive={pushActive} source="products" companyId={company.id} storeId={store.id} management={management} pending={pending} change={change} refresh={refresh}
@@ -118,6 +119,6 @@ export function StoresPage({ company, refresh }: { company: Company; refresh: (n
       </Table>
       <Pager canPrevious={offset > 0} canNext={stores.data.nextOffset !== null} onPrevious={() => setOffset(value => Math.max(0, value - 100))} onNext={() => setOffset(stores.data!.nextOffset!)} previousLabel="上一页店铺" nextLabel="下一页店铺">第 {offset / 100 + 1} 页</Pager>
     </> : <Empty className="border border-dashed"><EmptyHeader><EmptyMedia variant="icon"><StoreIcon /></EmptyMedia><EmptyTitle>{management ? '还没有店铺' : '暂无可访问的店铺'}</EmptyTitle><EmptyDescription>{management ? '可添加多个 Ozon 卖家账号；每家店铺单独配置凭证、能力检查和团队访问权限。' : '请联系公司管理员为你分配具体店铺。加入公司不会自动获得所有店铺权限。'}</EmptyDescription></EmptyHeader>{management && <EmptyContent><Button disabled={!stores.data.configured} onClick={() => setDialog('platform')}>添加店铺</Button></EmptyContent>}</Empty>}
-    <Alert><AlertTitle>想确认还有哪些能力没开？</AlertTitle><AlertDescription><p>会话、商品与 FBS / FBO / FBP 同步可以在本页逐项启用；对外发送在本页授权，AI 自动回复在「公司设置 &gt; AI 模型」选择。</p><Button size="sm" variant="outline" render={<Link to={workspaceRoutes.capabilities} />}>打开能力与数据</Button></AlertDescription></Alert>
+    <Alert><AlertTitle>想看全局状态？</AlertTitle><AlertDescription><p>会话、商品与 FBS / FBO / FBP 同步在本页逐项管理；对外发送在本页授权，AI 自动回复在「公司设置 &gt; AI 模型」选择。</p><Button size="sm" variant="outline" render={<Link to={workspaceRoutes.capabilities} />}>打开运行状态</Button></AlertDescription></Alert>
   </>;
 }

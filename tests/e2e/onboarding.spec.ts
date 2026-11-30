@@ -47,7 +47,8 @@ test.describe('first company installation', () => {
     await verification.close();
     await page.getByLabel('账号密码', { exact: true }).fill(application.password);
     await page.getByRole('button', { name: '继续安装', exact: true }).click();
-    await page.getByRole('button', { name: '安装测试公司', exact: true }).click();
+    // The installation owns exactly one workspace, so it opens without a pick step.
+    await expect(page).toHaveURL(`${application.baseURL}/workspace`);
     await expect(page.getByRole('heading', { name: '公司工作区', exact: true })).toBeVisible();
     await page.goto(`${application.baseURL}/setup`);
     await expect(page.getByRole('heading', { name: '安装已完成' })).toBeVisible();

@@ -15,7 +15,7 @@ export interface SupportRuntime {
 }
 export const aiRunReader=(env:ControlBindings):AiRunReader=>(scope,id)=>getConversationController(env,scope.controllerId).readAiWork(scope,id);
 export function matchingSupport(state:SupportInspection,run:AiExecution){
- return state.run.id===run.id&&state.run.budgetId===run.budgetId&&state.run.instanceId===run.instanceId&&state.run.dispatchKey===run.dispatchKey
+ return state.run.id===run.id&&state.run.instanceId===run.instanceId&&state.run.dispatchKey===run.dispatchKey
   &&JSON.stringify(state.run.payload)===JSON.stringify(run.payload)&&JSON.stringify(state.run.config)===JSON.stringify(run.config)
   &&state.run.reservedMicros===run.reservedMicros&&state.run.perGenerationMicros===run.perGenerationMicros&&state.run.createdAt===run.createdAt;
 }

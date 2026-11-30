@@ -1,0 +1,57 @@
+appId: app.dingbell.desktop
+productName: DingBell
+copyright: Copyright © DingBell contributors
+
+directories:
+  output: desktop-release
+  buildResources: desktop/assets
+
+# The Node server build is self-contained, so no runtime dependency tree is
+# packaged. Only the shell, the manifest and the prebuilt server/client/migrations
+# travel with the app.
+files:
+  - package.json
+  - desktop/**
+  - "!desktop-release/**"
+
+extraResources:
+  - from: dist/node
+    to: runtime
+    filter:
+      - "**/*"
+  - from: migrations
+    to: migrations
+    filter:
+      - "*.sql"
+
+asar: true
+# See desktop/before-build.cjs: the packaged app has no runtime node_modules.
+beforeBuild: desktop/before-build.cjs
+electronLanguages:
+  - en
+  - zh_CN
+
+mac:
+  category: public.app-category.business
+  icon: desktop/assets/icon.png
+  target:
+    - dmg
+    - zip
+  hardenedRuntime: true
+  gatekeeperAssess: false
+
+win:
+  icon: desktop/assets/icon.png
+  target:
+    - nsis
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+linux:
+  icon: desktop/assets/icon.png
+  category: Office
+  target:
+    - AppImage

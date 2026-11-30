@@ -5,6 +5,8 @@ import type { SyncScope } from './types.ts';
 
 export type SyncBucket = 'chat-list' | 'chat-history' | 'product-list' | 'product-details' | 'fbs-list' | 'fbs-detail' | 'fbo-list' | 'fbo-detail' | 'fbp-list' | 'fbp-detail' | 'chat-send';
 export interface SyncBindings extends CredentialBindings {
+  /** Local/desktop install: no public HTTPS callback, so chat discovery always runs on a timer. */
+  DINGBELL_LOCAL_MODE?: string;
   OZON_PUSH_PUBLIC_BASE_URL?: string;
   /** Timer discovery for stores without a Push cutover. Unset means webhook-only (the default).
    *  Set a cadence in ms (>= 60000) only when the D1 plan can pay for a full chat sweep. */

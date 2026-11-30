@@ -18,7 +18,7 @@ function future(value: number) {
 function due(lease: SyncLease): SyncSQL {
   return { sql: `(SELECT MIN(at) FROM (
     SELECT due_at AS at FROM product_sync_cursor WHERE store_id=? AND organization_id=? AND epoch=?
-    UNION ALL SELECT detail_due_at AS at FROM product WHERE store_id=? AND organization_id=? AND detail_epoch=? AND detail_state='pending'
+    UNION ALL SELECT due_at AS at FROM product_sync_state WHERE store_id=? AND organization_id=? AND epoch=? AND state='pending'
     UNION ALL SELECT attributes_due_at AS at FROM product_service_profile WHERE store_id=? AND organization_id=? AND attributes_state='pending'
     UNION ALL SELECT description_due_at AS at FROM product_service_profile WHERE store_id=? AND organization_id=? AND description_state='pending'))`,
     values: [lease.storeId,lease.orgId,lease.epoch,lease.storeId,lease.orgId,lease.epoch,lease.storeId,lease.orgId,lease.storeId,lease.orgId] };
@@ -40,9 +40,9 @@ export async function getDueProductWork(db: D1Database, lease: SyncLease, limit 
     due_at<=${nowSQL} AS ready FROM product_sync_cursor WHERE store_id=? AND organization_id=? AND epoch=? AND ${guard.sql}`)
     .bind(lease.storeId,lease.orgId,lease.epoch,...guard.values).first<Omit<ProductListWork,'kind'|'recentCursors'> & {recentCursors:string;lastKind:string;ready:number}>();
   if (!cursor) return null;
-  const pending = await db.prepare(`SELECT id,detail_generation AS generation,detail_revision AS revision,detail_due_at AS dueAt FROM product
-    WHERE store_id=? AND organization_id=? AND detail_epoch=? AND detail_state='pending' AND detail_due_at<=${nowSQL} AND ${guard.sql}
-    ORDER BY detail_due_at,id LIMIT ?`).bind(lease.storeId,lease.orgId,lease.epoch,...guard.values,limit).all<{id:string;generation:number;revision:number;dueAt:number}>();
+  const pending = await db.prepare(`SELECT product_id AS id,generation,revision,due_at AS dueAt FROM product_sync_state
+    WHERE store_id=? AND organization_id=? AND epoch=? AND state='pending' AND due_at<=${nowSQL} AND ${guard.sql}
+    ORDER BY due_at,product_id LIMIT ?`).bind(lease.storeId,lease.orgId,lease.epoch,...guard.values,limit).all<{id:string;generation:number;revision:number;dueAt:number}>();
   // Profile enrichment is a separate, bounded stream. It alternates with details so a large
   // catalog cannot starve descriptions, and a large profile backlog cannot starve discovery.
   const profileWork = async (): Promise<ProductWork | null> => {
@@ -78,6 +78,7 @@ export async function commitProductList(db: D1Database, lease: SyncLease, work: 
   if (rows.length && (!page.lastId || page.lastId === current.cursor || recent.includes(page.lastId))) throw new Error('cursor_stalled');
   const observedAt = Date.now(), next = future(nextDueAt), token = crypto.randomUUID(), condition = syncPageCondition(lease,token);
   const reset = `(product.detail_epoch<>excluded.detail_epoch OR product.listing<>excluded.listing OR (product.detail_generation<>excluded.detail_generation AND product.detail_state='complete'))`;
+  const syncReset = `(product_sync_state.epoch<>excluded.epoch OR product_sync_state.generation<>excluded.generation)`;
   const results = await db.batch([
     prepareSyncPageGate(db,lease,token,{sql:`EXISTS (SELECT 1 FROM product_sync_cursor WHERE store_id=? AND organization_id=? AND epoch=? AND generation=? AND revision=? AND cursor=?)`,values:[lease.storeId,lease.orgId,work.epoch,work.generation,work.revision,work.cursor]}),
     db.prepare(`INSERT INTO product (id,organization_id,store_id,listing,list_observed_at,detail_epoch,detail_generation,detail_revision,detail_state,detail_attempt,detail_due_at)
@@ -90,6 +91,15 @@ export async function commitProductList(db: D1Database, lease: SyncLease, work: 
         detail_due_at=CASE WHEN ${reset} THEN excluded.detail_due_at ELSE product.detail_due_at END,
         detail_error=CASE WHEN ${reset} THEN NULL ELSE product.detail_error END`)
       .bind(lease.orgId,lease.storeId,observedAt,lease.epoch,work.generation,observedAt,JSON.stringify(rows),...condition.values),
+    db.prepare(`INSERT INTO product_sync_state(organization_id,store_id,product_id,epoch,generation,revision,state,attempt,due_at,error)
+      SELECT ?,?,json_extract(value,'$.id'),?,?,0,'pending',0,?,NULL FROM json_each(?) WHERE ${condition.sql}
+      ON CONFLICT(store_id,product_id) DO UPDATE SET epoch=excluded.epoch,generation=excluded.generation,
+        revision=product_sync_state.revision+CASE WHEN ${syncReset} OR product_sync_state.generation<>excluded.generation THEN 1 ELSE 0 END,
+        state=CASE WHEN ${syncReset} THEN 'pending' ELSE product_sync_state.state END,
+        attempt=CASE WHEN ${syncReset} THEN 0 ELSE product_sync_state.attempt END,
+        due_at=CASE WHEN ${syncReset} THEN excluded.due_at ELSE product_sync_state.due_at END,
+        error=CASE WHEN ${syncReset} THEN NULL ELSE product_sync_state.error END`)
+      .bind(lease.orgId,lease.storeId,lease.epoch,work.generation,observedAt,JSON.stringify(rows),...condition.values),
     db.prepare(`UPDATE product_sync_cursor SET cursor=?,recent_cursors=?,revision=revision+1,generation=generation+?,due_at=?,last_kind='list',
       last_completed_at=CASE WHEN ? THEN ? ELSE last_completed_at END WHERE store_id=? AND organization_id=? AND ${condition.sql}`)
       .bind(rows.length?page.lastId:'',JSON.stringify(rows.length?[...recent,...(current.cursor?[current.cursor]:[])].slice(-8):[]),rows.length?0:1,next,rows.length?0:1,observedAt,lease.storeId,lease.orgId,...condition.values),
@@ -113,9 +123,9 @@ export function productSnapshotInsert(conditionSql: string): string {
 
 /** Same outer-loop rule for the detail-page gate count. */
 export function productDetailGate(): string {
-  return `(SELECT COUNT(*) FROM json_each(?) AS task CROSS JOIN product
-      WHERE product.id=json_extract(task.value,'$.id') AND product.store_id=? AND product.organization_id=? AND product.detail_epoch=? AND product.detail_state='pending'
-        AND product.detail_generation=json_extract(task.value,'$.generation') AND product.detail_revision=json_extract(task.value,'$.revision'))=?`;
+  return `(SELECT COUNT(*) FROM json_each(?) AS task CROSS JOIN product_sync_state state
+      WHERE state.product_id=json_extract(task.value,'$.id') AND state.store_id=? AND state.organization_id=? AND state.epoch=? AND state.state='pending'
+        AND state.generation=json_extract(task.value,'$.generation') AND state.revision=json_extract(task.value,'$.revision'))=?`;
 }
 
 export async function commitProductDetails(db: D1Database, lease: SyncLease, work: ProductDetailsWork, page: { items: OzonProductDetails[] }, retryDueAt: number): Promise<boolean> {
@@ -144,9 +154,11 @@ export async function commitProductDetails(db: D1Database, lease: SyncLease, wor
     db.prepare(productSnapshotInsert(condition.sql))
       .bind(lease.orgId,lease.storeId,observedAt,factsJSON,lease.storeId,lease.orgId,...condition.values),
     db.prepare(`UPDATE product SET facts=(SELECT json_extract(value,'$.facts') FROM json_each(?) WHERE json_extract(value,'$.id')=product.id),
-      facts_observed_at=?,detail_revision=detail_revision+1,detail_state='complete',detail_attempt=0,detail_error=NULL
-      WHERE store_id=? AND organization_id=? AND id IN (SELECT json_extract(value,'$.id') FROM json_each(?)) AND ${condition.sql}`)
+      facts_observed_at=?,detail_revision=detail_revision+1,detail_state='complete',detail_attempt=0,detail_error=NULL WHERE store_id=? AND organization_id=? AND id IN (SELECT json_extract(value,'$.id') FROM json_each(?)) AND ${condition.sql}`)
       .bind(factsJSON,observedAt,lease.storeId,lease.orgId,factsJSON,...condition.values),
+    db.prepare(`UPDATE product_sync_state SET revision=revision+1,state='complete',attempt=0,error=NULL,due_at=?
+      WHERE store_id=? AND organization_id=? AND product_id IN (SELECT json_extract(value,'$.id') FROM json_each(?)) AND ${condition.sql}`)
+      .bind(observedAt+900_000,lease.storeId,lease.orgId,factsJSON,...condition.values),
     // An omitted model_info is unknown, not proof the item left its model, so only a reported id replaces the stored one.
     db.prepare(`UPDATE product SET model_id=COALESCE((SELECT json_extract(value,'$.modelId') FROM json_each(?) WHERE json_extract(value,'$.id')=product.id),product.model_id)
       WHERE store_id=? AND organization_id=? AND id IN (SELECT json_extract(value,'$.id') FROM json_each(?)) AND ${condition.sql}`)
@@ -183,8 +195,8 @@ export async function getProductCounts(db: D1Database, actor: StoreActor, storeI
   return db.prepare(`SELECT
     (SELECT COUNT(*) FROM product WHERE store_id=store.id AND organization_id=store.organization_id) AS productCount,
     (SELECT COUNT(*) FROM product WHERE store_id=store.id AND organization_id=store.organization_id AND facts IS NOT NULL) AS readyCount,
-    (SELECT COUNT(*) FROM product WHERE store_id=store.id AND organization_id=store.organization_id AND detail_state='pending') AS pendingCount,
-    (SELECT COUNT(*) FROM product WHERE store_id=store.id AND organization_id=store.organization_id AND detail_state='error') AS failedCount
+    (SELECT COUNT(*) FROM product_sync_state WHERE store_id=store.id AND organization_id=store.organization_id AND state='pending') AS pendingCount,
+    (SELECT COUNT(*) FROM product_sync_state WHERE store_id=store.id AND organization_id=store.organization_id AND state='error') AS failedCount
     FROM store WHERE store.id=? AND store.organization_id=? AND ${storeAccess('store.organization_id',false)}`)
     .bind(storeId,actor.orgId,actor.actorUserId,actor.sessionId).first<ProductCounts>();
 }

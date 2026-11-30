@@ -11,6 +11,7 @@ const setupSchema = v.object({
   identity: v.object({ configured: v.boolean() }),
   registration: v.object({ enabled: v.boolean() }),
   email: v.object({ configured: v.boolean() }),
+  local: v.optional(v.boolean()),
 });
 const sessionSchema = v.nullable(
   v.object({
@@ -85,7 +86,6 @@ const messages: Record<string, string> = {
   MODEL_CATALOG_UNAVAILABLE: '暂时无法获取模型列表，请检查地址和网络后重试，也可以手动填写 Model ID。本次未保存配置。',
   MODEL_CATALOG_INVALID_RESPONSE: '供应商返回的模型列表格式不受支持，请手动填写 Model ID。本次未保存配置。',
   AI_NOT_CONFIGURED: 'AI 接待还缺可用的模型配置，请在「公司设置 > AI 模型」保存并测试模型。',
-  AI_BUDGET_UNAVAILABLE: '当前没有足够的 AI 接待预算或次数，请联系公司管理员。',
   AI_POLICY_DRAFT_ONLY: '当前回复策略仍是旧的“仅生成建议”模式，需打开该策略并重新保存，之后才能开启自动托管。',
   AI_POLICY_UNPUBLISHED: '当前店铺与业务阶段没有已启用的自动回复策略，请先到「回复策略」创建并保存一条覆盖该店铺的策略。',
   AI_RECEPTION_UNAVAILABLE: '暂时不能恢复 AI。请核对店铺状态与会话渠道；上一次接待尚未结束时，需要等待关闭。',

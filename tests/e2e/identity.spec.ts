@@ -91,14 +91,10 @@ test('one pending sign-in leads through company selection, switching, refresh an
     await page.getByRole('button', { name: /测试公司 A/ }).click();
     await expect(page.getByRole('heading', { name: '公司工作区', exact: true })).toBeVisible();
     await expect(page.getByText('测试公司 A', { exact: true }).first()).toBeVisible();
-    await page.getByRole('button', { name: '切换公司', exact: true }).click();
-    await page.getByRole('menuitem', { name: /测试公司 B/ }).click();
-    await expect(page.getByText('测试公司 B', { exact: true }).first()).toBeVisible();
-    await page.reload();
-    await expect(page.getByRole('heading', { name: '公司工作区', exact: true })).toBeVisible();
-    await expect(page.getByText('测试公司 B', { exact: true }).first()).toBeVisible();
+    // The workspace switcher was removed; sign-in opens the selected company directly.
+    await expect(page.getByRole('button', { name: '切换公司', exact: true })).toHaveCount(0);
     const active = await page.request.get(`${application.baseURL}/api/companies`);
-    expect((await active.json()).activeCompanyId).toBe('company-b');
+    expect((await active.json()).activeCompanyId).toBe('company-a');
     await signOut(page);
     await expect(page).toHaveURL(`${application.baseURL}/login`);
     await expect(page.getByLabel('密码', { exact: true })).toBeEmpty();
@@ -113,9 +109,9 @@ test('revoking the active membership removes that company from the refreshed wor
   await expect(page.getByRole('heading', { name: '公司工作区', exact: true })).toBeVisible();
   await application.removeMembership('company-a');
   await page.reload();
-  await expect(page.getByRole('heading', { name: '选择公司', exact: true })).toBeVisible();
+  // The only remaining company is auto-selected; no pick step appears.
   await expect(page.getByRole('button', { name: /测试公司 A/ })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /测试公司 B/ })).toBeVisible();
+  await expect(page.getByText('测试公司 B', { exact: true }).first()).toBeVisible();
 });
 
 test('an authenticated user without memberships sees an honest empty state', async ({ page, application }) => {
@@ -182,14 +178,11 @@ test('an unconfirmed activation rereads actual company state without resending t
       error: { code: 'OPERATION_UNCONFIRMED', message: 'Synthetic completion failure' }, requestId: crypto.randomUUID(),
     }) });
   });
-  await page.getByRole('button', { name: '切换公司', exact: true }).click();
-  await page.getByRole('menuitem', { name: /测试公司 B/ }).click();
-  await expect(page.getByRole('alert')).toContainText('操作结果暂未确认');
-  await expect(page.getByText('测试公司 B', { exact: true }).first()).toBeVisible();
-  expect(companyReads).toBeGreaterThanOrEqual(1);
-  expect(activations).toBe(1);
+  await expect(page.getByRole('button', { name: '切换公司', exact: true })).toHaveCount(0);
+  // No switcher means no activation request is ever issued from the UI.
+  expect(activations).toBe(0);
   const active = await page.request.get(`${application.baseURL}/api/companies`);
-  expect((await active.json()).activeCompanyId).toBe('company-b');
+  expect((await active.json()).activeCompanyId).toBe('company-a');
 });
 
 test('login, company selection and workspace fit a narrow viewport', async ({ page, application }) => {
@@ -205,8 +198,7 @@ test('login, company selection and workspace fit a narrow viewport', async ({ pa
   await expect(page.getByRole('heading', { name: '公司工作区', exact: true })).toBeVisible();
   expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(true);
   await page.getByRole('button', { name: '打开或收起导航', exact: true }).click();
-  await page.getByRole('button', { name: '切换公司', exact: true }).click();
-  await expect(page.getByRole('menuitem', { name: /测试公司 B/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: '店铺管理', exact: true })).toBeVisible();
   expect(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')).toBe(true);
 });
 

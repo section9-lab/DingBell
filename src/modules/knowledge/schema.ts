@@ -3,6 +3,7 @@ import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqu
 import { organization } from '../identity/schema.ts';
 import { store } from '../stores/schema.ts';
 import { productSourceSnapshot } from '../products/schema.ts';
+import { aiExecution } from '../ai-runs/schema.ts';
 
 export const knowledgeDocument = sqliteTable('knowledge_document', {
   organizationId: text('organization_id').notNull().references(() => organization.id, { onDelete: 'cascade' }),
@@ -64,4 +65,5 @@ export const aiDocumentEvidence = sqliteTable('ai_document_evidence', {
   createdAt: integer('created_at').notNull(), updatedAt: integer('updated_at').notNull(),
 }, table => [
   index('ai_document_evidence_org_idx').on(table.organizationId, table.updatedAt),
+  foreignKey({ columns: [table.runId], foreignColumns: [aiExecution.id] }).onDelete('restrict'),
 ]);

@@ -35,6 +35,17 @@ export const limitedBody = bodyLimit({
 });
 
 const companyFields = { id: schema.organization.id, name: schema.organization.name, slug: schema.organization.slug, role: schema.member.role };
+
+/**
+ * Resolves the workspace to open without an explicit selection step.
+ *
+ * A desktop (or otherwise single-workspace) installation has exactly one
+ * company, so requiring the user to pick it adds a step with no decision in it.
+ * Multi-company accounts keep the selection screen and the stored choice.
+ */
+function resolveActiveCompanyId(companies: readonly { id: string }[], stored: string | null | undefined) {
+  return companies.find(company => company.id === stored)?.id ?? (companies.length === 1 ? companies[0]!.id : null);
+}
 export async function companyFor(c: Context<ApplicationEnv>, organizationId: string, userId: string) {
   return c.get('identity').db.select(companyFields).from(schema.organization).innerJoin(schema.member, and(
     eq(schema.member.organizationId, schema.organization.id), eq(schema.member.userId, userId),
@@ -59,7 +70,7 @@ function unconfirmed(c: Context<ApplicationEnv>, response: Response) {
   return apiError(c, 'OPERATION_UNCONFIRMED', 'The operation may have completed. Refresh the session to confirm its state.', 503, response);
 }
 
-type WorkspaceSetup = { identity: { configured: boolean }; registration: { enabled: boolean }; email: { configured: boolean } };
+type WorkspaceSetup = { identity: { configured: boolean }; registration: { enabled: boolean }; email: { configured: boolean }; local?: boolean };
 
 export function registerIdentityRoutes(app: Hono<ApplicationEnv>, workspaceSetup?: (c: Context<ApplicationEnv>) => WorkspaceSetup, dependencies: IdentityDependencies = {}) {
   if (workspaceSetup) app.get('/api/workspace-bootstrap', async c => {
@@ -75,7 +86,7 @@ export function registerIdentityRoutes(app: Hono<ApplicationEnv>, workspaceSetup
     const companies = await identity.db.select(companyFields).from(schema.organization).innerJoin(schema.member, and(
       eq(schema.member.organizationId, schema.organization.id), eq(schema.member.userId, value.user.id),
     )).orderBy(asc(schema.organization.name), asc(schema.organization.id));
-    const activeCompanyId = companies.find(company => company.id === value.session.activeOrganizationId)?.id ?? null;
+    const activeCompanyId = resolveActiveCompanyId(companies, value.session.activeOrganizationId);
     return jsonResponse(c, {
       setup,
       session: { user: userDTO(value.user), session: { id: value.session.id, expiresAt: value.session.expiresAt, activeOrganizationId: activeCompanyId } },
@@ -202,7 +213,7 @@ export function registerIdentityRoutes(app: Hono<ApplicationEnv>, workspaceSetup
     const companies = await c.get('identity').db.select(companyFields).from(schema.organization).innerJoin(schema.member, and(
       eq(schema.member.organizationId, schema.organization.id), eq(schema.member.userId, session.user.id),
     )).orderBy(asc(schema.organization.name), asc(schema.organization.id));
-    const activeCompanyId = companies.find(company => company.id === session.session.activeOrganizationId)?.id ?? null;
+    const activeCompanyId = resolveActiveCompanyId(companies, session.session.activeOrganizationId);
     return jsonResponse(c, { companies, activeCompanyId });
   });
 

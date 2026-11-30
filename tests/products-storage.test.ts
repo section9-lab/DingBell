@@ -36,7 +36,7 @@ test('product snapshot and detail-gate joins keep json_each as the outer loop', 
     assert.ok(snapshot.some(detail => detail.includes('product_scope_unique (store_id=? AND organization_id=? AND id=?)')), snapshot.join('\n'));
     const gate = plan(`SELECT ${productDetailGate()}`, 5);
     assert.ok(gate.some(detail => detail.includes('SCAN task VIRTUAL TABLE')), gate.join('\n'));
-    assert.ok(gate.some(detail => detail.includes('product_scope_unique (store_id=? AND organization_id=? AND id=?)')), gate.join('\n'));
+    assert.ok(gate.some(detail => detail.includes('product_sync_state')), gate.join('\n'));
   } finally { db.close(); }
 });
 
@@ -130,9 +130,9 @@ test('product persistence uses real D1 transactions and current source authoriza
     await nextRound(id); await list(id); await details(id, [facts(productId, '15.0000')]);
     await nextRound(id); await list(id); await details(id);
     assert.equal(await count('product_source_snapshot', id), 3);
-    const row = await db.prepare('SELECT id,facts,list_source_updated_at,facts_source_updated_at,facts_observed_at FROM product WHERE store_id=?').bind(id).first<any>();
+    const row = await db.prepare('SELECT id,facts,facts_observed_at FROM product WHERE store_id=?').bind(id).first<any>();
     assert.equal(row.id, productId); assert.equal(JSON.parse(row.facts).price, '000012.3400'); assert.equal(JSON.parse(row.facts).sku, '9000000000817031941');
-    assert.equal(row.list_source_updated_at, null); assert.equal(row.facts_source_updated_at, null); assert.ok(row.facts_observed_at > 0);
+    assert.ok(row.facts_observed_at > 0);
     await assert.rejects(db.prepare("UPDATE product_source_snapshot SET facts='{}' WHERE store_id=?").bind(id).run(), /PRODUCT_SNAPSHOT_IMMUTABLE/);
   });
   await context.test('list failure rolls back the whole page including cursor and lease receipt', async () => {

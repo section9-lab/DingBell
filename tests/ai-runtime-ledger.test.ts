@@ -8,7 +8,7 @@ async function fixture(){
  const db=new DatabaseSync(':memory:'),sql:SupportSql={exec(query,...values){const rows=db.prepare(query).all(...values as any[]);return {toArray:()=>rows as any[]};}};
  return {db,sql,ledger:new m!.SupportLedger(sql),restore:()=>new m!.SupportLedger(sql)};
 }
-function run(){return {id:'run',budgetId:'budget',agent:'Support',instanceId:'ai-support:run',dispatchKey:'run',payload:{schemaVersion:1,run:{scope:{organizationId:'org'}},target:{agent:'Support',instanceId:'ai-support:run',dispatchKey:'run'},modelInput:{untrustedCustomerQuestion:'question'}},modelInput:{untrustedCustomerQuestion:'question'},config:{maxGenerations:2,model:{promptVersion:'support-v1'}},reservedMicros:20,perGenerationMicros:10,createdAt:1,receipt:null,closure:null,generations:[],remainingReservedMicros:20,status:'open'} as unknown as AiExecution;}
+function run(){return {id:'run',agent:'Support',instanceId:'ai-support:run',dispatchKey:'run',payload:{schemaVersion:1,run:{scope:{organizationId:'org'}},target:{agent:'Support',instanceId:'ai-support:run',dispatchKey:'run'},modelInput:{untrustedCustomerQuestion:'question'}},modelInput:{untrustedCustomerQuestion:'question'},config:{maxGenerations:2,model:{promptVersion:'support-v1'}},reservedMicros:20,perGenerationMicros:10,createdAt:1,receipt:null,closure:null,generations:[],remainingReservedMicros:20,status:'open'} as unknown as AiExecution;}
 const evidence={usage:{input:1,output:1,cacheRead:0,cacheWrite:0},usageReported:true,output:'',finishReason:'tool_calls',tools:true,complete:true};
 const receipt={submissionId:'s',uid:'u',acceptedAt:'2026-10-10T00:00:00.000Z'};
 test('durable cancellation prevents another HTTP or delivered tool without pretending runtime closure',async()=>{
@@ -24,7 +24,7 @@ test('durable cancellation prevents another HTTP or delivered tool without prete
 test('native preparation freezes the original plan and rejects reconstruction after financial permission or native receipt',async()=>{
  const f=await fixture();try{
   assert.throws(()=>f.ledger.begin());const value=run();f.ledger.prepare(value);value.modelInput.untrustedCustomerQuestion='mutated';assert.equal(f.ledger.inspect()!.run.modelInput.untrustedCustomerQuestion,'question');
-  f.ledger.prepare(run());assert.throws(()=>f.ledger.prepare({...run(),budgetId:'other'}));
+  f.ledger.prepare(run());assert.throws(()=>f.ledger.prepare({...run(),dispatchKey:'other'}));
   const second=await fixture();try{assert.throws(()=>second.ledger.prepare({...run(),receipt}));assert.throws(()=>second.ledger.prepare({...run(),generations:[{} as any]}));}finally{second.db.close();}
  }finally{f.db.close();}
 });

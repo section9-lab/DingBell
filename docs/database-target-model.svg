@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1040" viewBox="0 0 1600 1040" role="img" aria-labelledby="title desc">
+  <title id="title">DingBell 数据库精简目标模型</title>
+  <desc id="desc">按技术租户、商品订单、客户会话、AI知识和平台运维分层的目标数据库模型。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#64748b"/></marker>
+    <style>
+      .title{font:700 30px -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;fill:#172033}
+      .subtitle{font:16px -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;fill:#64748b}
+      .domain{font:700 20px -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;fill:#172033}
+      .tables{font:15px -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;fill:#475569}
+      .note{font:14px -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;fill:#64748b}
+      .box{stroke-width:1.5;rx:18}
+      .edge{fill:none;stroke:#64748b;stroke-width:2;marker-end:url(#arrow)}
+    </style>
+  </defs>
+  <rect width="1600" height="1040" fill="#f8fafc"/>
+  <text x="48" y="48" class="title">DingBell 数据库精简目标模型</text>
+  <text x="48" y="78" class="subtitle">目标：商店为中心、子表不重复租户字段、同类表合并、JSON 只保留原始证据。</text>
+
+  <rect x="48" y="112" width="1504" height="170" class="box" fill="#eef2ff" stroke="#c7d2fe"/>
+  <text x="72" y="150" class="domain">技术租户与账号</text>
+  <text x="72" y="184" class="tables">
+    <tspan x="72" dy="0">workspace（原 organization，仅权限隔离） / user / session / account / verification</tspan>
+    <tspan x="72" dy="26">member / invitation / store / store_grant</tspan>
+    <tspan x="72" dy="26">原则：store_id 是商店业务入口；workspace_id 只存在于租户根表。</tspan>
+  </text>
+
+  <rect x="48" y="350" width="720" height="220" class="box" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="72" y="390" class="domain">商品与订单</text>
+  <text x="72" y="424" class="tables">
+    <tspan x="72" dy="0">product：真实列保存 id / offer_id / sku / name / price / listed_at</tspan>
+    <tspan x="72" dy="25">product_snapshot：不可变平台证据</tspan>
+    <tspan x="72" dy="25">product_stock / product_profile / product_commercial / product_alias</tspan>
+    <tspan x="72" dy="25">posting：FBS + FBO + FBP 合并</tspan>
+    <tspan x="72" dy="25">posting_observation / posting_sync_state</tspan>
+  </text>
+
+  <rect x="832" y="350" width="720" height="220" class="box" fill="#f0fdfa" stroke="#99f6e4"/>
+  <text x="856" y="390" class="domain">客户会话与回复</text>
+  <text x="856" y="424" class="tables">
+    <tspan x="856" dy="0">conversation：只保存 store_id，不再复制 workspace_id</tspan>
+    <tspan x="856" dy="25">message：只保存 conversation_id</tspan>
+    <tspan x="856" dy="25">conversation_state：当前控制状态</tspan>
+    <tspan x="856" dy="25">conversation_event：不可变事件流</tspan>
+    <tspan x="856" dy="25">reply：人工/AI 当前回复状态</tspan>
+    <tspan x="856" dy="25">reply_attempt：需要时保留发送历史</tspan>
+  </text>
+
+  <rect x="48" y="638" width="720" height="220" class="box" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="72" y="678" class="domain">AI 与知识</text>
+  <text x="72" y="712" class="tables">
+    <tspan x="72" dy="0">ai_run：冻结输入、配置、状态、输出</tspan>
+    <tspan x="72" dy="25">ai_evidence：document / product / order 统一证据</tspan>
+    <tspan x="72" dy="25">ai_usage：token 与估算成本</tspan>
+    <tspan x="72" dy="25">knowledge_document / knowledge_revision / knowledge_chunk</tspan>
+    <tspan x="72" dy="25">knowledge_text_search：FTS5 派生索引</tspan>
+    <tspan x="72" dy="25">reply_policy / policy_version</tspan>
+  </text>
+
+  <rect x="832" y="638" width="720" height="220" class="box" fill="#fff7ed" stroke="#fed7aa"/>
+  <text x="856" y="678" class="domain">同步、推送、审计与导出</text>
+  <text x="856" y="712" class="tables">
+    <tspan x="856" dy="0">sync_source / sync_checkpoint：统一聊天、商品、包裹游标</tspan>
+    <tspan x="856" dy="25">push_event / push_message</tspan>
+    <tspan x="856" dy="25">audit_event：替代多张碎片审计表</tspan>
+    <tspan x="856" dy="25">export_job：流式导出时可删除 export_row</tspan>
+    <tspan x="856" dy="25">accounting_rule / accounting_expense / accounting_basis</tspan>
+    <tspan x="856" dy="25">runtime_agent_binding / runtime_platform_setting</tspan>
+  </text>
+
+  <path d="M408 282 V350" class="edge"/>
+  <path d="M1192 282 V350" class="edge"/>
+  <path d="M768 460 H832" class="edge"/>
+  <path d="M408 570 V638" class="edge"/>
+  <path d="M1192 570 V638" class="edge"/>
+  <path d="M768 748 H832" class="edge"/>
+
+  <text x="48" y="930" class="note">第一批建议：删除永空时间字段 → 合并 FBS/FBO/FBP → 商品真实列 → 合并 AI 证据 → 统一同步游标 → squash 迁移。</text>
+  <text x="48" y="962" class="note">不能合并：当前投影与历史快照、当前状态与事件流、加密凭证与普通配置、认证表与业务表。</text>
+</svg>

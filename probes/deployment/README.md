@@ -23,9 +23,9 @@ A repeat check on 2026-10-30 exposed an upgrade failure after an earlier success
 From a clean checkout with root dependencies and authenticated CLIs:
 
 ```sh
-npm ci
-npm run setup:runtimes
-npm run build
+pnpm install --frozen-lockfile
+pnpm run setup:runtimes
+pnpm run build
 node probes/deployment/cloudflare.ts --isolated-cloud
 node probes/deployment/vercel.ts --isolated-cloud --cli /absolute/path/to/vercel/dist/vc.js --scope your-team-scope
 ```
@@ -44,4 +44,4 @@ Vercel persistence uses only first-party Vercel services. Function-local files a
 
 ## Repository checks
 
-`npm run check:platforms`, `npm test`, `npm run test:portable`, `node --test tests/integration/build.test.ts`, `npm run db:check` and `npm run check:release` cover types, source contracts, native/compiled runtime artifacts, production bundle boundaries, migration metadata and all target license inventories. The repository has no separate Lint script. Final counts and dates are recorded in the implementation progress log; synthetic checks are not production business acceptance.
+`pnpm run check:platforms`, `pnpm test`, `pnpm run test:portable`, `node --test tests/integration/build.test.ts`, `pnpm run db:check` and `pnpm run check:release` cover types, source contracts, native/compiled runtime artifacts, production bundle boundaries, migration metadata and all target license inventories. The repository has no separate Lint script. Final counts and dates are recorded in the implementation progress log; synthetic checks are not production business acceptance.

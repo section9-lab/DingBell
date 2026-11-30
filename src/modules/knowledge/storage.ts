@@ -68,7 +68,7 @@ export async function writeKnowledge(db: D1Database, actor: KnowledgeActor, id: 
     ON snapshot.organization_id=product.organization_id AND snapshot.store_id=product.store_id AND snapshot.product_id=product.id
     WHERE product.organization_id=? AND product.store_id=? AND product.id=? AND snapshot.id=? AND snapshot.facts=?
       AND product.facts=snapshot.facts AND product.detail_state='complete'
-      AND COALESCE(json_extract(product.listing,'$.archived'),0)=0 AND COALESCE(json_extract(product.facts,'$.archived'),0)=0)` : '';
+      AND COALESCE(product.archived,0)=0)` : '';
   const sourceValues = productSource ? [actor.orgId, scope.storeId, scope.productRef, productSource.snapshotId, productSource.facts] : [];
   const head = expectedVersion === 0
     ? db.prepare(`INSERT INTO knowledge_document (organization_id,id,kind,store_id,product_ref,language,version,draft_revision,mutation_id,updated_at)

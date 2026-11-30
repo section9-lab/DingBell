@@ -15,9 +15,8 @@ export async function productKnowledgeId(companyId: string, scope: ProductImport
   return `${hex.slice(0,8)}-${hex.slice(8,12)}-8${hex.slice(13,16)}-${((parseInt(hex[16],16)&3)|8).toString(16)}${hex.slice(17,20)}-${hex.slice(20,32)}`;
 }
 export async function listProductSources(db: D1Database, actor: KnowledgeActor, storeId: string, after: string) {
-  const result = await db.prepare(`SELECT id AS productId,COALESCE(json_extract(facts,'$.offerId'),json_extract(listing,'$.offerId')) AS offerId,
-    json_extract(facts,'$.name') AS name,facts_observed_at AS observedAt,
-    CASE WHEN COALESCE(json_extract(listing,'$.archived'),0)=1 OR COALESCE(json_extract(facts,'$.archived'),0)=1 THEN 'archived'
+  const result = await db.prepare(`SELECT id AS productId,offer_id AS offerId,name,facts_observed_at AS observedAt,
+    CASE WHEN COALESCE(archived,0)=1 THEN 'archived'
       WHEN detail_state='pending' THEN 'pending' WHEN detail_state='complete' AND facts IS NOT NULL THEN 'ready' ELSE 'unavailable' END AS state
     FROM product WHERE organization_id=? AND store_id=? AND id>? AND EXISTS (${knowledgeAccess}) ORDER BY id LIMIT 21`)
     .bind(actor.orgId, storeId, after, ...knowledgeActorValues(actor)).all();
@@ -25,7 +24,7 @@ export async function listProductSources(db: D1Database, actor: KnowledgeActor, 
 }
 export async function previewProductImport(db: D1Database, actor: KnowledgeActor, input: ProductImportScope) {
   const row = await db.prepare(`SELECT product.id AS productId,product.facts,product.detail_state AS state,
-    (COALESCE(json_extract(product.listing,'$.archived'),0)=1 OR COALESCE(json_extract(product.facts,'$.archived'),0)=1) AS archived,
+    COALESCE(product.archived,0)=1 AS archived,
     snapshot.id AS snapshotId,snapshot.observed_at AS observedAt FROM product LEFT JOIN product_source_snapshot snapshot ON snapshot.id=(
       SELECT id FROM product_source_snapshot WHERE organization_id=product.organization_id AND store_id=product.store_id AND product_id=product.id
         AND facts=product.facts ORDER BY observed_at DESC,id DESC LIMIT 1)

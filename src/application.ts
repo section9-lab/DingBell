@@ -1,3 +1,4 @@
+import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { apiError, type ApplicationEnv } from './http.ts';
 import { logFailure } from './platform/log.ts';
@@ -27,6 +28,7 @@ import { registerAiReceptionRoutes } from './modules/conversations/ai-http.ts';
 import {registerExportRoutes} from './modules/exports/http.ts';
 import {registerAnalyticsRoutes} from './modules/analytics/http.ts';
 import {registerDataGovernanceRoutes} from './modules/data-governance/http.ts';
+import { localMode } from './platform/local.ts';
 import {registerDegradationRoutes} from './modules/degradation/http.ts';
 import {registerCommerceRoutes} from './modules/commerce/http.ts';
 import {registerAccountingRoutes} from './modules/accounting/http.ts';
@@ -41,17 +43,15 @@ export function createApp(deps: IdentityDependencies & StoreDependencies & Compa
     await next();
   });
   app.get('/api/health', c => c.json({ service: 'dingbell', status: 'ok' }));
-  app.get('/api/setup', c => c.json({
+  const setup = (c: Context<ApplicationEnv>) => ({
     identity: { configured: !!identityConfig(c.env ?? {}) },
     registration: { enabled: false },
     email: { configured: mailConfigured(c.env ?? {}, deps) },
-  }));
+    local: localMode(c.env),
+  });
+  app.get('/api/setup', c => c.json(setup(c)));
   registerProfileRoutes(app);
-  registerIdentityRoutes(app, c => ({
-    identity: { configured: !!identityConfig(c.env ?? {}) },
-    registration: { enabled: false },
-    email: { configured: mailConfigured(c.env ?? {}, deps) },
-  }), deps);
+  registerIdentityRoutes(app, setup, deps);
   registerBootstrapRoutes(app, deps);
   registerVerificationRoutes(app, deps);
   registerInvitationRoutes(app, deps);

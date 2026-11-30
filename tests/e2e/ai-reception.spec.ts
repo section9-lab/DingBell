@@ -21,12 +21,8 @@ test('authenticated Worker HTTP resumes only waiting and retains original receip
     await post('/reply-policies',{id:policyId,config:{kind:'automatic',name:`合成自动接待 ${stage}`,storeIds:[storeId],priority:50,stage,mode:'automatic',language:'customer',tone:'concise',instructions:''}});
     await post(`/reply-policies/${policyId}/test`,{expectedVersion:1});await post(`/reply-policies/${policyId}/publish`,{expectedVersion:2});
   }
-  const budgetId=crypto.randomUUID(),startsAt=Math.floor(Date.now()/86400000)*86400000;
-  await post('/ai-budgets',{id:budgetId,action:'create',startsAt,endsAt:startsAt+86400000,limitMicros:2000000,maxRuns:10});
-  await post('/ai-budgets',{id:crypto.randomUUID(),action:'set_enabled',budgetId,expectedRevision:0,enabled:true});
   const path=`/conversations/${history.id}`,command={commandId:crypto.randomUUID(),expectedVersion:0};
   const result=v.parse(aiReceptionSchema,await post(`${path}/ai-resumptions`,command));expect(result.waiting?.afterSequence).toBe(55);expect(result.control.reception).toBe('ai');expect(result.resumption?.appliedVersion).toBe(1);
-  await post('/ai-budgets',{id:crypto.randomUUID(),action:'set_enabled',budgetId,expectedRevision:1,enabled:false});
   const repeated=v.parse(aiReceptionSchema,await post(`${path}/ai-resumptions`,command));expect(repeated.resumption).toEqual(result.resumption);
   await post(`${path}/commands`,{commandId:crypto.randomUUID(),expectedVersion:1,action:'takeover'});
   const response=await page.request.get(`${base}${path}/ai-resumptions/${command.commandId}`,{headers});expect(response.status(),await response.text()).toBe(200);

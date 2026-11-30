@@ -1,12 +1,12 @@
 import type {AccountingConfig,AccountingFilter,AccountingOverview,CostBasis,CostingInput,ExpenseInput,FrozenBasis,RuleBasis,RulesInput} from '../../shared/accounting.ts';
 import {orderStatusLabel} from '../../shared/order-status.ts';
 import {localDate,zonedStart,nextDate} from '../../shared/time-zone.ts';
-import {postingBusinessTimeSQL,postingFactsSQL} from '../commerce/storage.ts';
+import {postingFactsSQL,postingOrderTimeSQL} from '../commerce/storage.ts';
 import {storeAccess,type StoreActor} from '../stores/storage.ts';
 import {calculatePosting,frozenBasis,moneyCents,summarize,type SalePosting} from './calculation.ts';
 
 const maximumRows=5000;
-const orderAt=`CAST(ROUND((julianday(${postingBusinessTimeSQL})-2440587.5)*86400000) AS INTEGER)`;
+const orderAt=postingOrderTimeSQL;
 function selectedCostSQL(currentEstimate:boolean){
   const valid=`version.valid_from<=${orderAt} AND (version.valid_to IS NULL OR version.valid_to>${orderAt})`;
   return `(SELECT CASE WHEN COUNT(*)=1 THEN json_object('id',MAX(c.id),'productId',MAX(p.id),'purchasePrice',MAX(c.purchase_price),'purchaseCurrency',MAX(c.purchase_currency),'labelFee',MAX(c.label_fee),'weightGrams',MAX(c.weight_grams),'commissionRate',MAX(c.commission_rate),'validFrom',MAX(c.valid_from)) END
@@ -14,8 +14,8 @@ function selectedCostSQL(currentEstimate:boolean){
     AND c.id=COALESCE((SELECT version.id FROM product_costing version WHERE version.organization_id=p.organization_id AND version.store_id=p.store_id AND version.product_id=p.id
       AND ${valid} ORDER BY version.valid_from DESC LIMIT 1),${currentEstimate?'(SELECT current.id FROM product_costing current WHERE current.organization_id=p.organization_id AND current.store_id=p.store_id AND current.product_id=p.id AND current.valid_to IS NULL)':'NULL'})
     WHERE p.organization_id=posting.organization_id AND p.store_id=posting.store_id
-    AND (COALESCE(json_extract(p.facts,'$.offerId'),json_extract(p.listing,'$.offerId'))=json_extract(item.value,'$.offerId')
-      OR EXISTS(SELECT 1 FROM product_name_map m WHERE m.organization_id=p.organization_id AND m.store_id=p.store_id AND m.product_id=p.id AND m.offer_id=json_extract(item.value,'$.offerId')))
+    AND (p.offer_id=json_extract(item.value,'$.offerId')
+      OR EXISTS(SELECT 1 FROM product_alias m WHERE m.organization_id=p.organization_id AND m.store_id=p.store_id AND m.product_id=p.id AND m.kind='offer' AND m.alias=json_extract(item.value,'$.offerId')))
     AND c.purchase_price IS NOT NULL)`;
 }
 const identity=(sale:SalePosting)=>JSON.stringify({orderNumber:sale.orderNumber,date:sale.date,products:sale.products.map(item=>[item.offerId,item.quantity])});
@@ -65,10 +65,10 @@ export async function readAccounting(db:D1Database,actor:StoreActor,filter:Accou
     const basis=frozenBasis(costs,rules);if(!saved&&basis&&result.cost!==null&&result.costSource==='historical')candidates.push({sale,basis});
   }
   if(postings.some(posting=>posting.lines.some(line=>line.productId===null))){
-    const rows=(await db.prepare(`SELECT p.id,COALESCE(json_extract(p.facts,'$.offerId'),json_extract(p.listing,'$.offerId')) AS offerId FROM product p
+    const rows=(await db.prepare(`SELECT p.id,p.offer_id AS offerId FROM product p
       JOIN store ON store.id=p.store_id AND store.organization_id=p.organization_id WHERE p.organization_id=? AND p.store_id=? AND ${storeAccess('store.organization_id',false)}
-      UNION SELECT m.product_id AS id,m.offer_id AS offerId FROM product_name_map m JOIN store ON store.id=m.store_id AND store.organization_id=m.organization_id
-      WHERE m.organization_id=? AND m.store_id=? AND m.offer_id IS NOT NULL AND ${storeAccess('store.organization_id',false)}`)
+      UNION SELECT m.product_id AS id,m.alias AS offerId FROM product_alias m JOIN store ON store.id=m.store_id AND store.organization_id=m.organization_id
+      WHERE m.kind='offer' AND m.organization_id=? AND m.store_id=? AND ${storeAccess('store.organization_id',false)}`)
       .bind(actor.orgId,filter.storeId,actor.actorUserId,actor.sessionId,actor.orgId,filter.storeId,actor.actorUserId,actor.sessionId).all<{id:string;offerId:string}>()).results;
     const identities=new Map<string,Set<string>>();for(const row of rows){const ids=identities.get(row.offerId)??new Set<string>();ids.add(row.id);identities.set(row.offerId,ids);}
     for(const posting of postings)for(const line of posting.lines){const ids=identities.get(line.offerId);if(line.productId===null&&ids?.size===1)line.productId=[...ids][0]!;}
@@ -93,8 +93,7 @@ export async function captureAccounting(db:D1Database,actor:StoreActor,filter:Ac
 export async function readAccountingConfig(db:D1Database,actor:StoreActor,storeId:string,after='',productId?:string):Promise<AccountingConfig>{
   const timeZone=await zone(db,actor);
   const rules=(await db.prepare(`SELECT rule.id,rule.valid_from AS validFrom,rule.inputs FROM accounting_rule rule JOIN store ON store.id=rule.store_id AND store.organization_id=rule.organization_id WHERE rule.organization_id=? AND rule.store_id=? AND ${storeAccess('store.organization_id',false)} ORDER BY rule.effective_at DESC LIMIT 10`).bind(actor.orgId,storeId,actor.actorUserId,actor.sessionId).all<{id:string;validFrom:string;inputs:string}>()).results.map(row=>({id:row.id,storeId,validFrom:row.validFrom,...JSON.parse(row.inputs) as Omit<RuleBasis,'id'>}));
-  const rows=(await db.prepare(`SELECT p.id,COALESCE(json_extract(p.facts,'$.offerId'),json_extract(p.listing,'$.offerId')) AS offerId,COALESCE(json_extract(p.facts,'$.name'),json_extract(p.listing,'$.offerId')) AS name,
-    c.id AS costId,c.purchase_price AS purchasePrice,c.purchase_currency AS purchaseCurrency,c.label_fee AS labelFee,c.weight_grams AS weightGrams,c.valid_from AS validFrom
+  const rows=(await db.prepare(`SELECT p.id,p.offer_id AS offerId,p.name,c.id AS costId,c.purchase_price AS purchasePrice,c.purchase_currency AS purchaseCurrency,c.label_fee AS labelFee,c.weight_grams AS weightGrams,c.valid_from AS validFrom
     FROM product p JOIN store ON store.id=p.store_id AND store.organization_id=p.organization_id LEFT JOIN product_costing c ON c.organization_id=p.organization_id AND c.store_id=p.store_id AND c.product_id=p.id AND c.valid_to IS NULL
     WHERE p.organization_id=? AND p.store_id=? AND p.id>? AND (? IS NULL OR p.id=?) AND ${storeAccess('store.organization_id',false)} ORDER BY p.id LIMIT 51`).bind(actor.orgId,storeId,after,productId??null,productId??null,actor.actorUserId,actor.sessionId).all<{id:string;offerId:string;name:string;costId:string|null;purchasePrice:string|null;purchaseCurrency:CostingInput['purchaseCurrency']|null;labelFee:string|null;weightGrams:number|null;validFrom:number|null}>()).results;
   const coverage=await db.prepare(`SELECT COUNT(*) AS products,COALESCE(SUM(c.purchase_price IS NOT NULL),0) AS costed,MIN(c.valid_from) AS earliest,MAX(c.valid_from) AS latest

@@ -2,7 +2,7 @@ import { LoadingState } from '../components/query-state';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
-import { ArrowLeft, ListChecks, Plug, Receipt, Settings, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Plug, Receipt, Settings } from 'lucide-react';
 import { ApiError, type Company, type Identity } from '../lib/api';
 import { saveCompanySettings } from '../lib/company-settings-api';
 import { createTimeFormatter } from '../lib/company-time';
@@ -15,33 +15,28 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Field, FieldGroup, FieldLabel, FieldDescription } from '../components/ui/field';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select';
 import { Spinner } from '../components/ui/spinner';
-import { DataGovernancePanel } from '../components/data-governance-panel';
-import { DegradationPanel } from '../components/degradation-panel';
 import { CompanyModelPanel } from '../components/company-model-panel';
 import { AiDefaultCard } from '../components/ai-default-card';
 import { ProfileSettingsCard } from '../components/profile-settings';
-import { CapabilitiesPage } from './capabilities';
 import { workspaceRoutes } from '../lib/routes';
 
 const timeZones = [...new Set(['UTC', ...Intl.supportedValuesOf('timeZone')])];
 const integer = new Intl.NumberFormat('zh-CN');
 const money = (value: number) => `${(value / 1_000_000).toFixed(6)} 估算货币单位`;
 
-type SettingsSection = 'general' | 'billing' | 'model' | 'governance' | 'capabilities';
+type SettingsSection = 'general' | 'billing' | 'model';
 
 function readSection(value: string | null): SettingsSection {
-  return value === 'billing' || value === 'model' || value === 'governance' || value === 'capabilities' ? value : 'general';
+  return value === 'billing' || value === 'model' ? value : 'general';
 }
 
 const settingsSections: { id: SettingsSection; label: string; icon: typeof Settings }[] = [
   { id: 'general', label: '常规', icon: Settings },
   { id: 'billing', label: '账单', icon: Receipt },
   { id: 'model', label: '模型接入配置', icon: Plug },
-  { id: 'governance', label: '数据治理状态', icon: ShieldCheck },
-  { id: 'capabilities', label: '能力与数据', icon: ListChecks },
 ];
 
-export function CompanySettingsPage({ identity, company, refresh }: { identity: Identity; company: Company; refresh: (notice?: unknown) => Promise<void> }) {
+export function CompanySettingsPage({ identity, company }: { identity: Identity; company: Company }) {
   const { query, queryKey } = useCompanySettings(), client = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const section = readSection(searchParams.get('section'));
@@ -156,8 +151,6 @@ export function CompanySettingsPage({ identity, company, refresh }: { identity: 
 
         {section === 'billing' && <BillingPanel companyId={data.companyId} />}
         {section === 'model' && <CompanyModelPanel companyId={data.companyId} />}
-        {section === 'governance' && <div className="flex flex-col gap-4"><DataGovernancePanel companyId={data.companyId} /><DegradationPanel companyId={data.companyId} /></div>}
-        {section === 'capabilities' && <CapabilitiesPage company={company} refresh={refresh} />}
       </section>
     </div>
   </>;

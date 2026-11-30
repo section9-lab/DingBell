@@ -47,4 +47,4 @@ Ozon **不提供官方 JavaScript/TypeScript SDK**（社区 SDK 主要是 Python
 - 数据库为 Cloudflare D1（SQLite 方言），migrations 为手写 SQL（`migrations/*.sql`），JSON 字段查询用 `json_extract`。
 - 全链路类型校验使用 Valibot（后端与前端 schema 共享风格）。
 - 分页为不透明 cursor（base64url 编码），列表接口在返回页数据的同时返回过滤后的总数与总页数（参照 `listCommerceProducts` / `listOrderPostings`）。
-- 测试：`npm test`（node:test + Miniflare）；类型检查 `npm run check:types`。改动后两者必须通过。
+- 测试：`pnpm test`（node:test + Miniflare）；类型检查 `pnpm run check:types`。改动后两者必须通过。

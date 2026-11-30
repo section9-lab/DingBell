@@ -17,5 +17,5 @@ export default defineConfig(({ isSsrBuild }) => ({
   // Preserve content-hashed client assets for tabs opened before a local update.
   // Fresh deployment directories still contain only their newly built release.
   build: { emptyOutDir: isSsrBuild, outDir: isSsrBuild ? 'dist/node/server' : 'dist/node/client', target: isSsrBuild ? 'node24' : 'es2022',
-    rollupOptions: isSsrBuild ? { input: {server:fileURLToPath(new URL('../../src/platform/node/main.ts',import.meta.url)),application:fileURLToPath(new URL('../../src/platform/node/application.ts',import.meta.url))},output: { entryFileNames: '[name].mjs' } } : undefined },
+    rollupOptions: isSsrBuild ? { input: {server:fileURLToPath(new URL('../../src/platform/node/main.ts',import.meta.url)),application:fileURLToPath(new URL('../../src/platform/node/application.ts',import.meta.url)),desktop:fileURLToPath(new URL('../../src/platform/node/desktop.ts',import.meta.url))},output: { entryFileNames: '[name].mjs' } } : undefined },
 }));

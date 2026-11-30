@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      CI: 'true'
+      WRANGLER_SEND_METRICS: 'false'
+      CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            packages/agent-runtime/pnpm-lock.yaml
+            deploy/cloudflare/pnpm-lock.yaml
+            deploy/vercel/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Verify tag matches package version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(node -p "require('./package.json').version")"
+          test "$tag" = "$version" || { echo "tag $tag != package version $version"; exit 1; }
+      - run: pnpm run check:platforms
+      - run: pnpm test
+      - run: pnpm run check:release
+      - run: pnpm run build:node
+      - name: Build universal macOS app bundle
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm exec electron-builder --mac --universal --dir --config electron-builder.yml
+      - name: Ad-hoc sign and package DMG/ZIP
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          app="desktop-release/mac-universal/DingBell.app"
+          codesign --force --deep --sign - --timestamp=none "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "desktop-release/DingBell-${version}-universal-mac.zip"
+          hdiutil create -volname DingBell -srcfolder "$app" -ov -format UDZO "desktop-release/DingBell-${version}-universal.dmg"
+      - name: Write checksums
+        working-directory: desktop-release
+        run: shasum -a 256 DingBell-*.dmg DingBell-*.zip > SHA256SUMS.txt
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            desktop-release/DingBell-*.dmg \
+            desktop-release/DingBell-*.zip \
+            desktop-release/SHA256SUMS.txt \
+            --title "DingBell $GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag

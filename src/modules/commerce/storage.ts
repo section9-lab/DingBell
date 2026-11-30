@@ -21,6 +21,16 @@ type ProductRow = {
   storeName: string;
   listing: string;
   facts: string | null;
+  offerId: string | null;
+  sku: string | null;
+  name: string | null;
+  price: string | null;
+  currency: string | null;
+  archived: number | null;
+  listedAt: number | null;
+  primaryImage: string | null;
+  hasFboStocks: number | null;
+  hasFbsStocks: number | null;
   listObservedAt: number;
   factsObservedAt: number | null;
   state: string;
@@ -119,8 +129,8 @@ const postingOrderDateSQL = postingTimeFieldSQL('orderDate');
 const postingCreatedAtSQL = `CASE WHEN posting.fulfillment_type='fbo' THEN ${postingTimeFieldSQL('createdAt')} END`;
 const postingProcessingAtSQL = postingTimeFieldSQL('inProcessAt');
 export const postingBusinessTimeSQL = `COALESCE(${postingOrderDateSQL},${postingCreatedAtSQL},${postingProcessingAtSQL})`;
-const postingTimeSourceSQL = `CASE WHEN ${postingOrderDateSQL} IS NOT NULL THEN 'order_date' WHEN ${postingCreatedAtSQL} IS NOT NULL THEN 'created_at' WHEN ${postingProcessingAtSQL} IS NOT NULL THEN 'in_process_at' END`;
-const postingOrderTimeSQL = `CAST(ROUND((julianday(${postingBusinessTimeSQL})-2440587.5)*86400000) AS INTEGER)`;
+const postingTimeSourceSQL = `COALESCE(posting.order_time_source, CASE WHEN ${postingOrderDateSQL} IS NOT NULL THEN 'order_date' WHEN ${postingCreatedAtSQL} IS NOT NULL THEN 'created_at' WHEN ${postingProcessingAtSQL} IS NOT NULL THEN 'in_process_at' END)`;
+export const postingOrderTimeSQL = 'posting.order_at';
 const postingSortTimeSQL = `COALESCE(${postingOrderTimeSQL},${-maximumTime})`; // Truly unknown business dates sort last.
 
 function base64url(bytes: Uint8Array) {
@@ -156,11 +166,6 @@ function object(value: string | null) {
 function text(value: unknown, nullable = false) {
   if (value === null && nullable) return null;
   if (typeof value !== 'string') throw new Error('INVALID_COMMERCE_DATA');
-  return value;
-}
-function nullableBoolean(value: unknown) {
-  if (value === null || value === undefined) return null;
-  if (typeof value !== 'boolean') throw new Error('INVALID_COMMERCE_DATA');
   return value;
 }
 /** SQLite stores flags as 0/1 integers; NULL still means "never observed". */
@@ -275,23 +280,19 @@ function productDTO(row: ProductRow) {
   const facts = object(row.facts);
   const id = text(listing.id);
   if (id !== row.id || !productIdPattern.test(id)) throw new Error('INVALID_COMMERCE_DATA');
-  const offerId = text(facts?.offerId ?? listing.offerId),
-    sku = text(facts?.sku ?? listing.sku, true),
-    name = text(facts?.name ?? null, true);
-  const archived = nullableBoolean(facts?.archived ?? listing.archived),
-    hasFboStocks = nullableBoolean(listing.hasFboStocks),
-    hasFbsStocks = nullableBoolean(listing.hasFbsStocks);
-  const createdAt =
-    facts?.createdAt === undefined || facts.createdAt === null ? null : text(facts.createdAt, true);
-  const price = nullableDecimal(facts?.price),
-    currency = text(facts?.currency ?? null, true),
+  const offerId = text(row.offerId),
+    sku = text(row.sku, true),
+    name = text(row.name, true);
+  const archived = nullableFlag(row.archived),
+    hasFboStocks = nullableFlag(row.hasFboStocks),
+    hasFbsStocks = nullableFlag(row.hasFbsStocks);
+  const createdAt = row.listedAt === null ? null : new Date(row.listedAt).toISOString();
+  const price = nullableDecimal(row.price),
+    currency = text(row.currency, true),
     rawImages = facts?.images ?? [];
   if (!Array.isArray(rawImages) || rawImages.length > 20) throw new Error('INVALID_COMMERCE_DATA');
   const images = rawImages.map(productImage),
-    primaryImage =
-      facts?.primaryImage === undefined || facts.primaryImage === null
-        ? (images[0] ?? null)
-        : productImage(facts.primaryImage);
+    primaryImage = row.primaryImage === null ? (images[0] ?? null) : productImage(row.primaryImage);
   if (primaryImage !== null && !images.includes(primaryImage))
     throw new Error('INVALID_COMMERCE_DATA');
   if (!['pending', 'complete', 'error'].includes(row.state))
@@ -344,9 +345,9 @@ function productDetailDTO(row: ProductRow) {
 // These correlated subqueries run for the bounded page, not for every order in the store.
 function postingImagesSQL(firstOnly = false) {
   return `(SELECT json_group_array(json_object('position',item.key,'primaryImage',(
-  SELECT CASE WHEN COUNT(DISTINCT product.id)=1 THEN MAX(COALESCE(json_extract(product.facts,'$.primaryImage'),json_extract(product.facts,'$.images[0]'))) END
-  FROM product_sku alias JOIN product ON product.id=alias.product_id AND product.store_id=alias.store_id AND product.organization_id=alias.organization_id
-  WHERE alias.organization_id=posting.organization_id AND alias.store_id=posting.store_id AND alias.sku=json_extract(item.value,'$.sku')
+  SELECT CASE WHEN COUNT(DISTINCT product.id)=1 THEN MAX(product.primary_image) END
+  FROM product_alias alias JOIN product ON product.id=alias.product_id AND product.store_id=alias.store_id AND product.organization_id=alias.organization_id
+  WHERE alias.organization_id=posting.organization_id AND alias.store_id=posting.store_id AND alias.kind='sku' AND alias.alias=json_extract(item.value,'$.sku')
   ))) FROM json_each(${postingFactsSQL},'$.products') item${firstOnly ? ' WHERE item.key=0' : ''})`;
 }
 function postingImage(row: PostingRow, index: number): string | null {
@@ -482,25 +483,25 @@ function productFilterSQL(filters: ProductFilters) {
     where.push(`${sql} LIKE ? ESCAPE '\\'`);
     values.push(`%${likePattern(input)}%`);
   };
-  if (filters.name !== undefined) like(`json_extract(product.facts,'$.name')`, filters.name);
-  if (filters.nameEmpty) where.push(`json_extract(product.facts,'$.name') IS NULL`);
+  if (filters.name !== undefined) like('product.name', filters.name);
+  if (filters.nameEmpty) where.push('product.name IS NULL');
   if (filters.offerId !== undefined)
     like(
-      `COALESCE(json_extract(product.facts,'$.offerId'),json_extract(product.listing,'$.offerId'))`,
+      'product.offer_id',
       filters.offerId,
     );
   if (filters.sku !== undefined)
     like(
-      `COALESCE(json_extract(product.facts,'$.sku'),json_extract(product.listing,'$.sku'))`,
+      'product.sku',
       filters.sku,
     );
-  if (filters.priceEmpty) where.push(`json_extract(product.facts,'$.price') IS NULL`);
+  if (filters.priceEmpty) where.push('product.price IS NULL');
   if (filters.priceMin !== undefined) {
-    where.push(`CAST(json_extract(product.facts,'$.price') AS REAL)>=?`);
+    where.push('CAST(product.price AS REAL)>=?');
     values.push(filters.priceMin);
   }
   if (filters.priceMax !== undefined) {
-    where.push(`CAST(json_extract(product.facts,'$.price') AS REAL)<=?`);
+    where.push('CAST(product.price AS REAL)<=?');
     values.push(filters.priceMax);
   }
   if (filters.state !== undefined) {
@@ -511,11 +512,11 @@ function productFilterSQL(filters: ProductFilters) {
     where.push(choice === 'yes' ? `${sql}=1` : choice === 'no' ? `${sql}=0` : `${sql} IS NULL`);
   if (filters.archived)
     triState(
-      `COALESCE(json_extract(product.facts,'$.archived'),json_extract(product.listing,'$.archived'))`,
+      'product.archived',
       filters.archived,
     );
-  if (filters.fbo) triState(`json_extract(product.listing,'$.hasFboStocks')`, filters.fbo);
-  if (filters.fbs) triState(`json_extract(product.listing,'$.hasFbsStocks')`, filters.fbs);
+  if (filters.fbo) triState('product.has_fbo_stocks', filters.fbo);
+  if (filters.fbs) triState('product.has_fbs_stocks', filters.fbs);
   if (filters.sourcing)
     where.push(
       filters.sourcing === 'filled'
@@ -530,8 +531,8 @@ function productFilterSQL(filters: ProductFilters) {
     );
   // The marketplace creation instant lives in the detail facts ("created_at");
   // julianday stays NULL when the facts have not synced the timestamp yet.
-  const listedAtSQL = `CAST(ROUND((julianday(json_extract(product.facts,'$.createdAt'))-2440587.5)*86400000) AS INTEGER)`;
-  if (filters.listedEmpty) where.push(`json_extract(product.facts,'$.createdAt') IS NULL`);
+  const listedAtSQL = 'product.listed_at';
+  if (filters.listedEmpty) where.push('product.listed_at IS NULL');
   if (filters.listedFrom !== undefined) {
     where.push(`${listedAtSQL}>=?`);
     values.push(filters.listedFrom);
@@ -606,7 +607,7 @@ export async function listCommerceProducts(
     filteredWhere = filterSQL.where.length ? ` AND ${filterSQL.where.join(' AND ')}` : '';
   const rows = (
     await db
-      .prepare(`SELECT product.id,store.id AS storeId,store.name AS storeName,product.listing,product.facts,product.list_observed_at AS listObservedAt,
+      .prepare(`SELECT product.id,store.id AS storeId,store.name AS storeName,product.listing,product.facts,product.offer_id AS offerId,product.sku,product.name,product.price,product.currency,product.archived,product.listed_at AS listedAt,product.primary_image AS primaryImage,product.has_fbo_stocks AS hasFboStocks,product.has_fbs_stocks AS hasFbsStocks,product.list_observed_at AS listObservedAt,
     product.facts_observed_at AS factsObservedAt,product.detail_state AS state,product.detail_error AS error,
     product.model_id AS modelId,product.stock_has_stock AS stockHasStock,product.stock_observed_at AS stockObservedAt,${profileColumns},${sourcingColumns} ${productFrom}
     WHERE product.organization_id=? AND product.store_id=? AND product.id>?${filteredWhere} AND ${storeAccess('store.organization_id', false)} ORDER BY product.id LIMIT ?`)
@@ -703,7 +704,7 @@ export async function readCommerceProduct(
   storeId: string,
   id: string,
 ) {
-  const select = `SELECT product.id,store.id AS storeId,store.name AS storeName,product.listing,product.facts,product.list_observed_at AS listObservedAt,
+  const select = `SELECT product.id,store.id AS storeId,store.name AS storeName,product.listing,product.facts,product.offer_id AS offerId,product.sku,product.name,product.price,product.currency,product.archived,product.listed_at AS listedAt,product.primary_image AS primaryImage,product.has_fbo_stocks AS hasFboStocks,product.has_fbs_stocks AS hasFbsStocks,product.list_observed_at AS listObservedAt,
     product.facts_observed_at AS factsObservedAt,product.detail_state AS state,product.detail_error AS error,
     product.model_id AS modelId,product.stock_has_stock AS stockHasStock,product.stock_observed_at AS stockObservedAt,${profileColumns},${sourcingColumns} ${productFrom}`;
   const row = await db
@@ -725,10 +726,7 @@ export async function readCommerceProduct(
   // authoritative grouping key; merchant offer ids and names are not.
   const variants = dto.modelId === null ? [] : (
     await db
-      .prepare(`SELECT product.id,COALESCE(json_extract(product.facts,'$.offerId'),json_extract(product.listing,'$.offerId')) AS offerId,
-        json_extract(product.facts,'$.sku') AS sku,json_extract(product.facts,'$.name') AS name,
-        COALESCE(json_extract(product.facts,'$.archived'),json_extract(product.listing,'$.archived')) AS archived,
-        json_extract(product.facts,'$.primaryImage') AS primaryImage,product.detail_state AS state,product.stock_has_stock AS hasStock,
+      .prepare(`SELECT product.id,product.offer_id AS offerId,product.sku,product.name,product.archived,product.primary_image AS primaryImage,product.detail_state AS state,product.stock_has_stock AS hasStock,
         COALESCE(SUM(stock.present),0) AS present,COALESCE(SUM(stock.reserved),0) AS reserved
         FROM product JOIN store ON store.id=product.store_id AND store.organization_id=product.organization_id
         LEFT JOIN product_stock stock ON stock.organization_id=product.organization_id AND stock.store_id=product.store_id AND stock.product_id=product.id
@@ -858,10 +856,8 @@ export async function readOrderPosting(
   fulfillmentType: FulfillmentType,
 ) {
   // Old FBS detail links retain their original snapshot even if the exact parcel is later proven FBP.
-  const table =
-    fulfillmentType === 'fbs'
-      ? "(SELECT 'fbs' AS fulfillment_type,* FROM fbs_posting)"
-      : 'commerce_posting';
+  // FBS detail links keep their original snapshot even when an exact FBP parcel suppresses presentation.
+  const table = fulfillmentType === 'fbs' ? 'posting' : 'commerce_posting';
   const row = await db
     .prepare(`SELECT posting.fulfillment_type AS fulfillmentType,posting.posting_number AS postingNumber,store.id AS storeId,store.name AS storeName,posting.order_id AS orderId,posting.order_number AS orderNumber,
     posting.list_facts AS listFacts,posting.detail_facts AS detailFacts,posting.list_observed_at AS listObservedAt,posting.detail_observed_at AS detailObservedAt,

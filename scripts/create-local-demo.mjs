@@ -51,4 +51,4 @@ try {
   db.exec('COMMIT');
 } catch(error) {try{db.exec('ROLLBACK');}catch{}throw new Error('LOCAL_DEMO_CREATE_FAILED',{cause:error});}
 finally {db.close();}
-console.log(`Local-only demo account is ready.\nEmail: ${credentials.email}\nPassword: ${credentials.password}\nCredentials: ${credentialPath}\nRestart npm run dev, then open http://127.0.0.1:5173/login`);
+console.log(`Local-only demo account is ready.\nEmail: ${credentials.email}\nPassword: ${credentials.password}\nCredentials: ${credentialPath}\nRestart pnpm run dev, then open http://127.0.0.1:5173/login`);

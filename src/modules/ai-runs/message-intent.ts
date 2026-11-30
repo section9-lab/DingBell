@@ -24,7 +24,7 @@ const promptVersionsSQL = SUPPORT_REPLY_VERSIONS.map(version => `'${version}'`).
 const from = `ai_execution e
  JOIN store s ON s.id=e.store_id AND s.organization_id=e.organization_id
  JOIN conversation c ON c.id=e.conversation_id AND c.store_id=e.store_id AND c.organization_id=e.organization_id
- JOIN ai_budget b ON b.id=e.budget_id AND b.organization_id=e.organization_id JOIN (SELECT ? AS value) plan`;
+ JOIN (SELECT ? AS value) plan`;
 const eligible = (mode: ReviewMode) => `e.id=? AND e.payload=plan.value AND e.payload_hash=?
  AND ${mode === 'live' ? 'e.closure IS NULL' : `e.closure=? AND e.receipt=? AND e.generations>0
   AND e.generations=(SELECT COUNT(*) FROM ai_generation WHERE run_id=e.id)
@@ -35,9 +35,8 @@ const eligible = (mode: ReviewMode) => `e.id=? AND e.payload=plan.value AND e.pa
  AND length(s.credential_key_version)>0 AND length(s.credential_nonce)>0 AND length(s.credential_ciphertext)>0 AND s.expires_at>${now}
  AND EXISTS (SELECT 1 FROM json_each(s.capabilities)
   WHERE json_extract(value,'$.code')='auth' AND json_extract(value,'$.status')='available')
- AND b.enabled=1 AND b.starts_at<=${now} AND b.ends_at>${now} AND b.spent_micros<=b.limit_micros AND b.reserved_micros<=b.limit_micros-b.spent_micros
  AND ? IS (SELECT CASE WHEN COUNT(DISTINCT alias.product_id)=1 THEN MIN(alias.product_id) END
-  FROM message m JOIN product_sku alias ON alias.organization_id=m.organization_id AND alias.store_id=m.store_id AND alias.sku=m.sku
+  FROM message m JOIN product_alias alias ON alias.organization_id=m.organization_id AND alias.store_id=m.store_id AND alias.kind='sku' AND alias.alias=m.sku
   WHERE m.id=json_extract(plan.value,'$.run.request.messageId') AND m.organization_id=e.organization_id AND m.store_id=e.store_id AND m.conversation_id=e.conversation_id)
  AND (?=0 OR EXISTS (SELECT 1 FROM ai_document_evidence d WHERE d.run_id=e.id AND d.organization_id=e.organization_id AND d.documents=? AND d.scope=? AND d.question_hash=?))`;
 type Channel = { platformStoreId: string; platformThreadId: string; credentialVersion: number };

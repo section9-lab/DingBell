@@ -128,13 +128,13 @@ FBO / FBP 不假定存在覆盖完整生命周期的通知：本版保留各自�
 验证命令：
 
 ```sh
-npm run check:types
-npm test
-npx playwright test --config tests/e2e/playwright.config.ts tests/e2e/ozon-push.spec.ts tests/e2e/message-catchup.spec.ts
-npm run build:node
-npm run build
+pnpm run check:types
+pnpm test
+pnpm exec playwright test --config tests/e2e/playwright.config.ts tests/e2e/ozon-push.spec.ts tests/e2e/message-catchup.spec.ts
+pnpm run build:node
+pnpm run build
 node --test tests/integration/ozon-push-cloudflare.test.ts
-npm run db:check
+pnpm run db:check
 ```
 
 `tests/integration/ozon-push-cloudflare.test.ts` 直接加载生产编译产物，在 Miniflare 中验证真实 StoreCoordinator、持久接收、去重、canonical 读取、int64 保留及模拟禁止自动回复，不依赖旧 Vite dev fixture。

@@ -334,7 +334,7 @@ test('source permissions and outcomes remain isolated behind one store lease', {
   await db.prepare("UPDATE store SET capabilities=? WHERE id='store'").bind(JSON.stringify([{code:'auth',status:'denied'},{code:'orders_fbs_read',status:'available'}])).run();
   assert.equal(await setSyncSourceEnabled(db,actor,'store','fbs_postings',0,true),null,'FBS read evidence also requires verified credentials');
   await db.prepare("UPDATE store SET capabilities=? WHERE id='store'").bind(JSON.stringify([{code:'auth',status:'available'},{code:'orders_fbs_read',status:'available'}])).run();
-  await db.prepare("CREATE TRIGGER synthetic_fbs_seed BEFORE INSERT ON fbs_sync_window BEGIN SELECT RAISE(ABORT,'FBS_SEED_FAILURE'); END").run();
+  await db.prepare("CREATE TRIGGER synthetic_fbs_seed BEFORE INSERT ON posting_sync_window WHEN NEW.source='fbs_postings' BEGIN SELECT RAISE(ABORT,'FBS_SEED_FAILURE'); END").run();
   await assert.rejects(setSyncSourceEnabled(db,actor,'store','fbs_postings',0,true),/FBS_SEED_FAILURE/);
   assert.equal((await getSyncSource(db,actor,'store','fbs_postings'))?.epoch,0,'a failed seed must roll back source authorization');
   await db.prepare('DROP TRIGGER synthetic_fbs_seed').run();

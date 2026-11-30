@@ -1,7 +1,7 @@
 import { access, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 const root=resolve(import.meta.dirname,'..'),failures=[];
-for(const file of ['CONTRIBUTING.md','THIRD_PARTY_NOTICES.md','docs/09-self-hosting.md','docs/10-upgrade-and-rollback.md','docs/11-troubleshooting.md','.dev.vars.example','config/runtime.env.example','package-lock.json','LICENSE']){
+for(const file of ['CONTRIBUTING.md','THIRD_PARTY_NOTICES.md','docs/09-self-hosting.md','docs/10-upgrade-and-rollback.md','docs/11-troubleshooting.md','.dev.vars.example','config/runtime.env.example','pnpm-lock.yaml','LICENSE']){
  try{await access(resolve(root,file));}catch{failures.push(`missing ${file}`);}
 }
 const pkg=JSON.parse(await readFile(resolve(root,'package.json'),'utf8'));

@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {startLocalApplication} from '../fixtures/web-identity/local-app.ts';
 
-test('能力与数据总览列出部署开关、四类同步与接待准备，并可就地开关同步', async ({page}) => {
+test('运行状态总览列出部署配置、同步摘要与接待准备，同步操作留在店铺详情', async ({page}) => {
   const app = await startLocalApplication(true, {mail:true,team:'roles',stores:'configured',sync:true,control:true});
   try {
     await page.setViewportSize({width:1440,height:1000});
@@ -17,26 +17,23 @@ test('能力与数据总览列出部署开关、四类同步与接待准备，�
     await post(`/stores/${storeId}/check`,{expectedRevision:1});
 
     await page.goto(`${app.baseURL}/workspace/capabilities`);
-    await expect(page.getByRole('heading',{name:'能力与数据',exact:true})).toBeVisible();
+    await expect(page.getByRole('heading',{name:'运行状态',exact:true})).toBeVisible();
     const main=page.locator('#main-content');
-    for (const name of ['会话同步','商品同步','FBS 包裹同步','FBO 包裹同步']) await expect(main.getByText(name,{exact:true})).toBeVisible();
+    for (const name of ['会话同步','商品同步','FBS 包裹同步','FBO 包裹同步','FBP 包裹同步（Beta）']) await expect(main.getByText(name,{exact:true}).first()).toBeVisible();
     for (const name of ['回复策略','知识库发布','人工回复发送','AI 托管接待','AI 自动发送']) await expect(main.getByText(name,{exact:true})).toBeVisible();
+    await expect(main.getByRole('heading',{name:'店铺同步总览'})).toBeVisible();
+    await expect(main.getByRole('link',{name:/店铺详情/}).first()).toBeVisible();
+    await expect(main.getByRole('button',{name:'启用',exact:true})).toHaveCount(0);
+    await expect(main.getByRole('button',{name:'停止',exact:true})).toHaveCount(0);
     // Deployment switches state their variable names instead of offering an in-app toggle.
     await expect(page.getByText('OUTBOUND_ENABLED',{exact:false}).first()).toBeVisible();
     await expect(page.getByRole('button',{name:'复制',exact:true})).toBeVisible();
-    // Copying reports through the global toast live region instead of a transient label.
     await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:app.baseURL});
     await page.getByRole('button',{name:'复制',exact:true}).click();
     const notifications=page.getByRole('region',{name:'通知',exact:true});
     await expect(notifications).toContainText('部署配置片段已复制到剪贴板。');
     await notifications.locator('button[aria-label="关闭通知"]').click();
     await expect(notifications).not.toContainText('部署配置片段已复制到剪贴板。');
-
-    // Enabling one stream is a real write; the row reflects the new state without leaving the page.
-    await page.getByRole('button',{name:'启用',exact:true}).first().click();
-    await expect(page.getByRole('button',{name:'停止',exact:true}).first()).toBeEnabled({timeout:20_000});
-    await page.reload();
-    await expect(page.getByRole('button',{name:'停止',exact:true}).first()).toBeEnabled({timeout:20_000});
     await page.screenshot({path:test.info().outputPath('capabilities-desktop.png'),fullPage:true,animations:'disabled'});
 
     await page.setViewportSize({width:390,height:844});

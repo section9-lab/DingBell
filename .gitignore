@@ -7,6 +7,7 @@ dist/
 .dev*
 !.dev.vars.example
 test-results/
+desktop-release/
 data/
 backups/
 *.log

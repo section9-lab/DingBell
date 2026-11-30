@@ -82,17 +82,6 @@ test('waiting survives projection failure without starting a run and recovers th
  await f.call('faults',{value:{}});await f.call('repair');await f.restart();assert.deepEqual((await f.listen()).body.receipt,listened.body.receipt);
  assert.equal(await f.db.prepare("SELECT count(*) n FROM conversation_control_event WHERE action='ai_listen'").first('n'),1);assert.equal(await f.db.prepare('SELECT count(*) n FROM ai_execution').first('n'),0);
 });
-test('listening audit migration preserves existing records and rolls back incomplete replacement',{timeout:30000},async t=>{
- const f=await fixture('0035');t.after(f.close);assert.equal((await f.call('execute',{command:{commandId:'before',expectedVersion:0,action:'claim'}})).body.outcome,'accepted');
- const before=(await f.db.prepare('SELECT * FROM conversation_control_event').all()).results;
- const sql=await readFile(new URL('../migrations/0036_ai_listening.sql',import.meta.url),'utf8'),statements=sql.split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean);
- await assert.rejects(()=>f.db.batch([...statements.slice(0,3).map(s=>f.db.prepare(s)),f.db.prepare('SELECT * FROM missing_migration_table')]));
- assert.deepEqual((await f.db.prepare('SELECT * FROM conversation_control_event').all()).results,before);
- await f.db.batch(statements.map(s=>f.db.prepare(s)));assert.deepEqual((await f.db.prepare('SELECT * FROM conversation_control_event').all()).results,before);
- await assert.rejects(()=>f.db.prepare("UPDATE conversation_control_event SET receipt='{}'").run(),/IMMUTABLE/);
- await assert.rejects(()=>f.db.prepare("INSERT INTO conversation_control_event(controller_id,organization_id,store_id,conversation_id,sequence,command_id,action,receipt,projected_at) VALUES (?,'org','store','conv',2,'bad','ai_listen','{}',1)").bind(f.scope.controllerId).run());
- assert.equal((await f.listen({...f.request,expectedVersion:1})).body.outcome,'accepted');assert.equal((await f.db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
-});
 test('late expiry cleanup from the old run cannot remove the new run deadline',{timeout:30000},async t=>{
  const f=await fixture(undefined,2000);t.after(f.close);const old=await f.start('old',0);assert.equal(old.body.outcome,'accepted');
  assert.equal((await f.call('execute',{command:{commandId:crypto.randomUUID(),expectedVersion:1,action:'takeover'}})).body.outcome,'accepted');

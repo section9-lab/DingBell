@@ -290,7 +290,9 @@ test('production application identity and company isolation in real Workers/D1',
     const list = await request('/api/companies', 'GET', cookieA);
     const result = await list.json() as { companies: { id: string }[]; activeCompanyId: string | null };
     assert.deepEqual(result.companies.map(company => company.id), ['company-a']);
-    assert.equal(result.activeCompanyId, null, 'revoked active company must not remain accessible through session cache');
+    // The revoked company is never revived; the only remaining workspace is selected
+    // automatically so a single-workspace account needs no extra pick step.
+    assert.equal(result.activeCompanyId, 'company-a', 'revoked active company must not remain accessible through session cache');
   });
   await context.test('sign-out invalidates the old session cookie immediately', async () => {
     assert.equal((await request('/api/auth/sign-out', 'POST', cookieA, {}, 'https://untrusted.example')).status, 403);

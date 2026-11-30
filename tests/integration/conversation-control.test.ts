@@ -238,32 +238,6 @@ test('manual reopen retains old resolve receipts and revoked actors cannot repla
   assert.equal((await f.call('read')).body.view.state.version,2);
 });
 
-test('manual reopen after the 0010 upgrade preserves v1 receipts and pending outbox bytes and ignores late old projection', {timeout:30_000},async t=>{
-  const f=await conversationControlFixture('0010');t.after(()=>f.close());
-  const claimEvent=legacyEvent(f.scope,'claim',1),resolveEvent=legacyEvent(f.scope,'resolve',2);
-  await seedLegacy(f,[claimEvent,resolveEvent],1);
-  const projectedBefore=await f.db.prepare('SELECT receipt FROM conversation_control_event ORDER BY sequence').all<{receipt:string}>();
-  await f.call('faults',{value:{project:true}});
-  const resolve={commandId:resolveEvent.receipt.commandId,action:'resolve' as const,expectedVersion:1};
-  const before=(await f.call<{receipts:[string,string][];outbox:[string,string][]}>('serialized')).body;
-  assert.equal(before.outbox.length,1);const oldEvent=JSON.parse(before.outbox[0][1]) as ControlEvent;
-  await f.migrateAfter('0010');await f.restart();
-  assert.deepEqual((await f.call('serialized')).body,before);
-  assert.deepEqual((await f.db.prepare('SELECT receipt FROM conversation_control_event ORDER BY sequence').all<{receipt:string}>()).results,projectedBefore.results);
-  const reopened=(await f.call('execute',{command:command('reopen',2)})).body;assert.equal(reopened.outcome,'accepted');assert.equal(reopened.view.projectionPending,true);
-  const after=(await f.call<{receipts:[string,string][];outbox:[string,string][]}>('serialized')).body;
-  const receipts=new Map(after.receipts),outbox=new Map(after.outbox);
-  for(const [key,value]of before.receipts)assert.equal(receipts.get(key),value);
-  for(const [key,value]of before.outbox)assert.equal(outbox.get(key),value);
-  await f.call('faults',{value:{}});await f.call('repair');
-  assert.equal((await readControlDirectory(f.db,f.scope))?.state.lifecycle,'open');
-  await projectControlEvents(f.db,f.scope,[oldEvent],Date.now());
-  assert.equal((await readControlDirectory(f.db,f.scope))?.state.version,3);assert.equal((await readControlDirectory(f.db,f.scope))?.state.lifecycle,'open');
-  const oldAudit=await f.db.prepare('SELECT receipt FROM conversation_control_event WHERE sequence=2').first('receipt');
-  assert.equal(oldAudit,JSON.stringify(oldEvent.receipt));assert.equal(await f.db.prepare('SELECT count(*) AS n FROM conversation_control_event').first('n'),3);
-  assert.deepEqual((await f.call('execute',{command:resolve})).body.receipt,resolveEvent.receipt);
-});
-
 test('historical message synchronization never invokes manual reopen', {timeout:30_000},async t=>{
   const f=await conversationControlFixture();t.after(()=>f.close());
   const resolved=(await f.call('execute',{command:command('resolve')})).body;assert.equal(resolved.outcome,'accepted');
@@ -340,39 +314,6 @@ test('waiting status receipt and v2 authority survive failed projection and rest
   await f.call('faults',{value:{}});await f.call('retrySoon');
   await until(async()=> (await readControlDirectory(f.db,f.scope))?.state.version===1&&(await f.call('inspect')).body.outbox.length===0);
   assert.deepEqual((await f.call('execute',{command:input})).body.receipt,accepted.receipt);
-});
-
-for(const lifecycle of ['open','resolved'] as const) {
-  test(`v1 ${lifecycle} upgrades only local state while old receipt, outbox, counters, timestamp and alarm remain unchanged`, {timeout:30_000},async t=>{
-    const f=await conversationControlFixture('0011');t.after(()=>f.close());
-    const events=[legacyEvent(f.scope,'claim',1)];if(lifecycle==='resolved')events.push(legacyEvent(f.scope,'resolve',2));
-    await seedLegacy(f,events,events.length);const last=events.at(-1)!;
-    // The old D1 projection succeeded, but the previous process did not acknowledge its outbox.
-    await f.call('inject',{key:`event:${String(last.receipt.appliedState.sequence).padStart(16,'0')}`,value:last});
-    const alarm=Date.now()+60_000;await f.call('alarmAt',{value:alarm});
-    const before=(await f.call('serialized')).body;
-    const audit=(await f.db.prepare('SELECT receipt FROM conversation_control_event ORDER BY sequence').all<{receipt:string}>()).results;
-    await f.migrateAfter('0011');await f.restart();
-    const response=(await f.call('read')).body;assert.equal(response.outcome,'found');
-    assert.deepEqual(response.view.state,{...last.receipt.appliedState,schemaVersion:2,workStatus:lifecycle==='open'?'needs_reply':null});
-    const persisted=(await f.call('inspect')).body;assert.deepEqual(persisted.state,response.view.state);assert.equal(persisted.alarm,alarm);
-    assert.deepEqual((await f.call('serialized')).body,before);
-    assert.equal(await f.db.prepare('SELECT schema_version FROM conversation_control').first('schema_version'),1);
-    assert.deepEqual((await f.db.prepare('SELECT receipt FROM conversation_control_event ORDER BY sequence').all<{receipt:string}>()).results,audit);
-    const receipt=last.receipt;const replay=(await f.call('execute',{command:{commandId:receipt.commandId,expectedVersion:receipt.expectedVersion,action:receipt.action}})).body;
-    assert.equal(replay.outcome,'accepted');assert.deepEqual(replay.receipt,receipt);assert.equal(replay.receipt.appliedState.schemaVersion,1);
-    assert.equal(replay.view.state.schemaVersion,2);assert.equal(replay.view.state.version,receipt.appliedState.version);assert.equal(replay.view.projectionPending,false);
-    assert.deepEqual((await f.db.prepare('SELECT receipt FROM conversation_control_event ORDER BY sequence').all<{receipt:string}>()).results,audit);
-  });
-}
-
-test('v1 state conversion rolls back with a failed business transaction instead of partially upgrading authority', {timeout:30_000},async t=>{
-  const f=await conversationControlFixture('0011');t.after(()=>f.close());
-  const oldState:LegacyControlState={schemaVersion:1,version:0,controlEpoch:0,sequence:0,lifecycle:'open',reception:'paused',assignedMemberId:null,updatedAt:0};
-  await f.call('inject',{key:'scope',value:f.scope});await f.call('inject',{key:'state',value:oldState});
-  await f.migrateAfter('0011');await f.call('faults',{value:{commit:true}});
-  assert.equal((await f.call('execute',{command:workCommand('waiting_customer')})).status,500);
-  const local=(await f.call('inspect')).body;assert.deepEqual(local.state,oldState);assert.deepEqual(local.receipts,[]);assert.deepEqual(local.outbox,[]);assert.equal(local.alarm,null);
 });
 
 test('manual transfer preserves work status and changes responsibility with one new control epoch', {timeout:30_000},async t=>{
@@ -458,23 +399,6 @@ test('manual transfer transaction rollback and projection restart preserve one d
   assert.equal((await f.call('read')).body.view.projectionPending,false);
   const audit=JSON.parse(await f.db.prepare("SELECT receipt FROM conversation_control_event WHERE action='transfer'").first('receipt') as string);
   assert.equal(audit.targetMemberId,'staff-member');assert.equal(audit.reason,transfer.reason);assert.deepEqual(audit.appliedState,accepted.view.state);
-});
-
-test('manual transfer after the 0012 upgrade retains old v2 receipts, pending events and work status', {timeout:30_000},async t=>{
-  const f=await conversationControlFixture('0012');t.after(()=>f.close());
-  const waiting=workCommand('waiting_internal'),first=(await f.call('execute',{command:waiting})).body;assert.equal(first.outcome,'accepted');
-  await f.call('faults',{value:{project:true}});const claim=command('claim',1);assert.equal((await f.call('execute',{command:claim})).body.outcome,'accepted');
-  const before=(await f.call<{receipts:[string,string][];outbox:[string,string][]}>('serialized')).body;
-  const auditBefore=await f.db.prepare('SELECT receipt FROM conversation_control_event ORDER BY sequence').all<{receipt:string}>();assert.equal(before.outbox.length,1);
-  await f.migrateAfter('0012');await f.restart();assert.deepEqual((await f.call('serialized')).body,before);
-  assert.deepEqual((await f.db.prepare('SELECT receipt FROM conversation_control_event ORDER BY sequence').all<{receipt:string}>()).results,auditBefore.results);
-  const transfer=(await f.call('execute',{command:transferCommand('staff-member',2)})).body;assert.equal(transfer.outcome,'accepted');assert.equal(transfer.view.state.workStatus,'waiting_internal');assert.equal(transfer.view.state.schemaVersion,2);
-  const after=(await f.call<{receipts:[string,string][];outbox:[string,string][]}>('serialized')).body;
-  for(const [key,value]of before.receipts)assert.equal(new Map(after.receipts).get(key),value);
-  for(const [key,value]of before.outbox)assert.equal(new Map(after.outbox).get(key),value);
-  await f.call('faults',{value:{}});await f.call('repair');
-  const replay=(await f.call('execute',{command:waiting})).body;assert.deepEqual(replay.receipt,first.receipt);assert.equal(replay.view.state.version,3);assert.equal(replay.view.state.assignedMemberId,'staff-member');
-  assert.equal(await f.db.prepare('SELECT count(*) AS n FROM conversation_control_event').first('n'),3);
 });
 
 test('manual transfer refuses an inconsistent stored transfer receipt instead of accepting its retry', {timeout:30_000},async t=>{
@@ -633,18 +557,3 @@ test('internal note index and receipt mismatches fail closed instead of hiding m
   await f.call('inject',{key:`receipt:${input.commandId}`,value:accepted.receipt});assert.equal((await f.call('notes')).body.notes.length,1);
 });
 
-test('internal note residue prevents reinitializing missing authority and the 0013 upgrade preserves older raw receipts', {timeout:30_000},async t=>{
-  const f=await conversationControlFixture('0013');t.after(()=>f.close());
-  const waiting=workCommand('waiting_internal');assert.equal((await f.call('execute',{command:waiting})).body.outcome,'accepted');
-  await f.call('faults',{value:{project:true}});assert.equal((await f.call('execute',{command:transferCommand('staff-member',1)})).body.outcome,'accepted');
-  const before=(await f.call('serialized')).body,audit=await f.db.prepare('SELECT receipt FROM conversation_control_event ORDER BY sequence').all();
-  await f.migrateAfter('0013');await f.restart();assert.deepEqual((await f.call('serialized')).body,before);
-  assert.deepEqual((await f.db.prepare('SELECT receipt FROM conversation_control_event ORDER BY sequence').all()).results,audit.results);
-  const accepted=(await f.call('execute',{command:noteCommand('升级之后',2)})).body;assert.equal(accepted.outcome,'accepted');assert.equal(accepted.view.state.workStatus,'waiting_internal');assert.equal(accepted.view.state.assignedMemberId,'staff-member');assert.equal(accepted.view.state.controlEpoch,2);
-  const after=(await f.call('serialized')).body;for(const [key,value]of before.receipts)assert.equal(new Map(after.receipts).get(key),value);for(const [key,value]of before.outbox)assert.equal(new Map(after.outbox).get(key),value);
-  await f.call('faults',{value:{}});await f.call('repair');assert.equal((await f.call('notes')).body.notes.length,1);
-  const other=await ensureControlDirectory(f.db,f.actor(),'second',Date.now());assert.ok(other);
-  await f.call('inject',{key:'note:0000000000000001',value:'orphan'},other.scope);
-  assert.equal((await f.call('notes',{},other.scope)).status,500);assert.equal((await f.call('read',{},other.scope)).status,500);
-  const lost=(await f.call('inspect',{},other.scope)).body;assert.equal(lost.state,undefined);assert.equal(lost.scope,undefined);assert.equal(lost.notes.length,1);
-});

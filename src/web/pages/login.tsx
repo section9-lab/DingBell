@@ -131,7 +131,7 @@ export function LoginPage({
         <div className="flex flex-col gap-2">
           <h1 className="page-title">登录 DingBell</h1>
           <p className="text-sm leading-6 text-muted-foreground">
-            使用你的账号，进入公司的客服工作区。
+            使用你的账号，进入客服工作区。
           </p>
         </div>
         {!configured && (

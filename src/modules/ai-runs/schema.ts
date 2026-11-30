@@ -1,47 +1,16 @@
 import { sql } from 'drizzle-orm';
 import { check,foreignKey,index,integer,primaryKey,sqliteTable,text,uniqueIndex } from 'drizzle-orm/sqlite-core';
-import { organization } from '../identity/schema.ts';
 import { conversation } from '../conversations/schema.ts';
-
-export const aiBudget=sqliteTable('ai_budget',{
-  id:text('id').primaryKey(),organizationId:text('organization_id').notNull().references(()=>organization.id,{onDelete:'restrict'}),
-  startsAt:integer('starts_at').notNull(),endsAt:integer('ends_at').notNull(),enabled:integer('enabled',{mode:'boolean'}).notNull().default(false),
-  revision:integer('revision').notNull().default(0),limitMicros:integer('limit_micros').notNull(),
-  reservedMicros:integer('reserved_micros').notNull().default(0),spentMicros:integer('spent_micros').notNull().default(0),
-  maxRuns:integer('max_runs').notNull(),admittedRuns:integer('admitted_runs').notNull().default(0),commitToken:text('commit_token'),
-},table=>[
-  uniqueIndex('ai_budget_scope_unique').on(table.id,table.organizationId),
-  index('ai_budget_window_idx').on(table.organizationId,table.startsAt,table.endsAt),
-  check('ai_budget_window_valid',sql`typeof(${table.startsAt})='integer' AND typeof(${table.endsAt})='integer' AND ${table.startsAt} BETWEEN 0 AND 8640000000000000 AND ${table.endsAt}>${table.startsAt} AND ${table.endsAt}<=8640000000000000`),
-  check('ai_budget_amounts_valid',sql`typeof(${table.limitMicros})='integer' AND typeof(${table.reservedMicros})='integer' AND typeof(${table.spentMicros})='integer'
-    AND ${table.limitMicros} BETWEEN 0 AND 9007199254740991 AND ${table.reservedMicros} BETWEEN 0 AND 9007199254740991 AND ${table.spentMicros} BETWEEN 0 AND 9007199254740991`),
-  check('ai_budget_counts_valid',sql`typeof(${table.maxRuns})='integer' AND typeof(${table.admittedRuns})='integer' AND ${table.maxRuns} BETWEEN 1 AND 1000000 AND ${table.admittedRuns} BETWEEN 0 AND ${table.maxRuns}`),
-  check('ai_budget_control_valid',sql`typeof(${table.enabled})='integer' AND ${table.enabled} IN (0,1) AND typeof(${table.revision})='integer' AND ${table.revision} BETWEEN 0 AND 9007199254740991`),
-]);
-
-export const aiBudgetAudit=sqliteTable('ai_budget_audit',{
-  id:text('id').primaryKey(),organizationId:text('organization_id').notNull(),budgetId:text('budget_id').notNull(),
-  actorUserId:text('actor_user_id').notNull(),actorMemberId:text('actor_member_id').notNull(),actorName:text('actor_name').notNull(),
-  action:text('action',{enum:['create','set_enabled']}).notNull(),payload:text('payload').notNull(),
-  revision:integer('revision').notNull(),enabled:integer('enabled',{mode:'boolean'}).notNull(),createdAt:integer('created_at').notNull(),
-},table=>[
-  foreignKey({columns:[table.budgetId,table.organizationId],foreignColumns:[aiBudget.id,aiBudget.organizationId]}).onDelete('restrict'),
-  index('ai_budget_audit_history_idx').on(table.organizationId,table.createdAt,table.id),
-  check('ai_budget_audit_payload_valid',sql`json_valid(${table.payload}) AND json_type(${table.payload})='object' AND length(CAST(${table.payload} AS BLOB)) BETWEEN 1 AND 4096`),
-  check('ai_budget_audit_action_valid',sql`${table.action} IN ('create','set_enabled') AND typeof(${table.enabled})='integer' AND ${table.enabled} IN (0,1)
-    AND typeof(${table.revision})='integer' AND ${table.revision} BETWEEN 0 AND 9007199254740991 AND (${table.action}<>'create' OR (${table.revision}=0 AND ${table.enabled}=0))`),
-  check('ai_budget_audit_time_valid',sql`typeof(${table.createdAt})='integer' AND ${table.createdAt} BETWEEN 0 AND 8640000000000000`),
-]);
+import { organization } from '../identity/schema.ts';
 
 export const aiExecution=sqliteTable('ai_execution',{
  id:text('id').primaryKey(),organizationId:text('organization_id').notNull(),storeId:text('store_id').notNull(),conversationId:text('conversation_id').notNull(),controllerId:text('controller_id').notNull(),
- budgetId:text('budget_id').notNull(),payload:text('payload').notNull(),payloadHash:text('payload_hash').notNull(),config:text('config').notNull(),
+ payload:text('payload').notNull(),payloadHash:text('payload_hash').notNull(),config:text('config').notNull(),
  perGenerationMicros:integer('per_generation_micros').notNull(),reservedMicros:integer('reserved_micros').notNull(),maxGenerations:integer('max_generations').notNull(),
  generations:integer('generations').notNull().default(0),createdAt:integer('created_at').notNull(),receipt:text('receipt'),closure:text('closure'),commitToken:text('commit_token'),
  reply:text('reply'),repairDueAt:integer('repair_due_at').default(0),repairToken:text('repair_token'),
 },table=>[
  foreignKey({columns:[table.conversationId,table.organizationId,table.storeId],foreignColumns:[conversation.id,conversation.organizationId,conversation.storeId]}).onDelete('restrict'),
- foreignKey({columns:[table.budgetId,table.organizationId],foreignColumns:[aiBudget.id,aiBudget.organizationId]}).onDelete('restrict'),
  index('ai_execution_history_idx').on(table.organizationId,table.createdAt,table.id),
  index('ai_execution_repair_idx').on(table.repairDueAt,table.id),
  check('ai_execution_payload_valid',sql`json_valid(${table.payload}) AND json_type(${table.payload})='object' AND length(CAST(${table.payload} AS BLOB)) BETWEEN 1 AND 98304
@@ -61,4 +30,36 @@ export const aiGeneration=sqliteTable('ai_generation',{
  check('ai_generation_time_valid',sql`typeof(${table.claimedAt})='integer' AND ${table.claimedAt} BETWEEN 0 AND 8640000000000000 AND (${table.settledAt} IS NULL OR (typeof(${table.settledAt})='integer' AND ${table.settledAt} BETWEEN ${table.claimedAt} AND 8640000000000000))`),
  check('ai_generation_settlement_valid',sql`(${table.usage} IS NULL AND ${table.chargedMicros} IS NULL AND ${table.settledAt} IS NULL) OR
   (${table.usage} IS NOT NULL AND json_valid(${table.usage}) AND json_type(${table.usage})='object' AND ${table.chargedMicros} IS NOT NULL AND typeof(${table.chargedMicros})='integer' AND ${table.chargedMicros} BETWEEN 0 AND 9007199254740991 AND ${table.settledAt} IS NOT NULL)`),
+]);
+
+export const aiFactEvidence=sqliteTable('ai_fact_evidence',{
+ id:text('id').primaryKey(),runId:text('run_id').notNull().references(()=>aiExecution.id,{onDelete:'restrict'}),
+ organizationId:text('organization_id').notNull(),storeId:text('store_id').notNull(),conversationId:text('conversation_id').notNull(),
+ kind:text('kind').notNull(),ref:text('ref').notNull(),snapshotHash:text('snapshot_hash').notNull(),snapshot:text('snapshot').notNull(),
+ observedAt:integer('observed_at').notNull(),createdAt:integer('created_at').notNull(),
+},table=>[
+ index('ai_fact_evidence_run_idx').on(table.runId,table.kind,table.ref),
+ uniqueIndex('ai_fact_evidence_snapshot_unique').on(table.runId,table.kind,table.ref,table.snapshotHash),
+ check('ai_fact_evidence_scope_valid',sql`length(${table.organizationId}) BETWEEN 1 AND 256 AND length(${table.storeId}) BETWEEN 1 AND 256 AND length(${table.conversationId}) BETWEEN 1 AND 256`),
+ check('ai_fact_evidence_kind_valid',sql`${table.kind} IN ('product','order')`),
+ check('ai_fact_evidence_ref_valid',sql`length(${table.ref}) BETWEEN 1 AND 256`),
+ check('ai_fact_evidence_hash_valid',sql`length(${table.snapshotHash})=64 AND ${table.snapshotHash} NOT GLOB '*[^0-9a-f]*'`),
+ check('ai_fact_evidence_snapshot_valid',sql`json_valid(${table.snapshot}) AND json_type(${table.snapshot})='object'`),
+ check('ai_fact_evidence_time_valid',sql`typeof(${table.observedAt})='integer' AND ${table.observedAt} BETWEEN 0 AND 8640000000000000 AND typeof(${table.createdAt})='integer' AND ${table.createdAt} BETWEEN 0 AND 8640000000000000`),
+]);
+
+export const aiLoopSnapshot=sqliteTable('ai_loop_snapshot',{
+ runId:text('run_id').primaryKey(),organizationId:text('organization_id').notNull(),storeId:text('store_id').notNull(),
+ conversationId:text('conversation_id').notNull(),payload:text('payload').notNull(),createdAt:integer('created_at').notNull(),
+},table=>[
+ index('ai_loop_snapshot_conversation_idx').on(table.organizationId,table.storeId,table.conversationId,table.createdAt),
+ check('ai_loop_snapshot_payload_valid',sql`json_valid(${table.payload}) AND json_type(${table.payload})='object' AND length(CAST(${table.payload} AS BLOB)) BETWEEN 2 AND 65536`),
+]);
+
+export const companyAiReceptionDefault=sqliteTable('company_ai_reception_default',{
+ organizationId:text('organization_id').primaryKey().references(()=>organization.id,{onDelete:'cascade'}),
+ enabled:integer('enabled').notNull(),updatedAt:integer('updated_at').notNull(),updatedBy:text('updated_by').notNull(),
+},table=>[
+ check('company_ai_reception_default_enabled_valid',sql`${table.enabled} IN (0,1)`),
+ check('company_ai_reception_default_time_valid',sql`typeof(${table.updatedAt})='integer' AND ${table.updatedAt} BETWEEN 0 AND 8640000000000000`),
 ]);

@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="940" viewBox="0 0 1600 940" role="img" aria-labelledby="title desc">
+  <title id="title">DingBell SQL 清理与保留决策图</title>
+  <desc id="desc">展示已删除的废弃预算和旧证据 SQL、保留的核心业务 SQL，以及下一轮需要整理的业务结构。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+    <style>
+      .title{font:700 30px -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;fill:#172033}
+      .subtitle{font:16px -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;fill:#64748b}
+      .domain{font:700 21px -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;fill:#172033}
+      .body{font:15px -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;fill:#475569}
+      .small{font:14px -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;fill:#64748b}
+      .box{stroke-width:1.5;rx:18}
+      .edge{fill:none;stroke:#64748b;stroke-width:2;marker-end:url(#arrow)}
+    </style>
+  </defs>
+
+  <rect width="1600" height="940" fill="#f8fafc"/>
+  <text x="48" y="50" class="title">DingBell SQL 清理与保留决策图</text>
+  <text x="48" y="80" class="subtitle">依据实际代码引用、最终 D1 结构和触发器依赖判断；不使用“看起来旧”作为删除标准。</text>
+
+  <rect x="48" y="124" width="470" height="430" class="box" fill="#fef2f2" stroke="#fecaca"/>
+  <text x="72" y="164" class="domain">已删除：无运行时引用</text>
+  <text x="72" y="200" class="body">
+    <tspan x="72" dy="0">ai_budget</tspan>
+    <tspan x="72" dy="27">ai_budget_audit</tspan>
+    <tspan x="72" dy="27">budget_reconciliation_state</tspan>
+    <tspan x="72" dy="27">ai_knowledge_evidence</tspan>
+    <tspan x="72" dy="42">ai_execution.budget_id</tspan>
+    <tspan x="72" dy="27">对应外键、9 个触发器</tspan>
+    <tspan x="72" dy="27">降级接口中的预算状态与余额字段</tspan>
+    <tspan x="72" dy="27">ai-unbounded-run 哨兵预算写入</tspan>
+    <tspan x="72" dy="27">发送查询中的 ai_budget join 与门槛</tspan>
+  </text>
+  <text x="72" y="500" class="small">迁移：migrations/0085_remove_legacy_ai_budget.sql</text>
+
+  <rect x="550" y="124" width="500" height="430" class="box" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="574" y="164" class="domain">保留：仍在支撑核心业务</text>
+  <text x="574" y="200" class="body">
+    <tspan x="574" dy="0">ai_execution / ai_generation</tspan>
+    <tspan x="574" dy="27">ai_document_evidence / ai_fact_evidence</tspan>
+    <tspan x="574" dy="27">ai_dispatch / ai_loop_snapshot</tspan>
+    <tspan x="574" dy="27">send_intent / send_attempt</tspan>
+    <tspan x="574" dy="27">conversation_control / event</tspan>
+    <tspan x="574" dy="27">message / ingest_event</tspan>
+    <tspan x="574" dy="27">knowledge_document / revision / chunk</tspan>
+    <tspan x="574" dy="27">product / snapshot / sku / stock</tspan>
+    <tspan x="574" dy="27">fbs/fbo/fbp posting 与观察历史</tspan>
+    <tspan x="574" dy="27">accounting / export / audit</tspan>
+    <tspan x="574" dy="27">复合租户外键、不可变触发器、FTS5</tspan>
+  </text>
+
+  <rect x="1082" y="124" width="470" height="430" class="box" fill="#fff7ed" stroke="#fed7aa"/>
+  <text x="1106" y="164" class="domain">下一轮：需要业务决策</text>
+  <text x="1106" y="200" class="body">
+    <tspan x="1106" dy="0">83 个迁移 squash 为 baseline</tspan>
+    <tspan x="1106" dy="27">FBS/FBO/FBP 三套表合并</tspan>
+    <tspan x="1106" dy="27">商品 JSON 热点字段规范化</tspan>
+    <tspan x="1106" dy="27">订单 order_at 真实列与索引</tspan>
+    <tspan x="1106" dy="27">消息、事件、AI、审计保留策略</tspan>
+    <tspan x="1106" dy="27">offset 分页统一为 cursor</tspan>
+    <tspan x="1106" dy="27">schema_version 1 兼容分支</tspan>
+    <tspan x="1106" dy="27">删除级联与 AI 历史 RESTRICT</tspan>
+  </text>
+  <text x="1106" y="500" class="small">这些不能按“无用 SQL”直接删除，需要先改业务模型。</text>
+
+  <rect x="48" y="620" width="1504" height="230" class="box" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="72" y="660" class="domain">清理后的 AI 回复业务链</text>
+  <text x="72" y="704" class="body">
+    <tspan x="72" dy="0">message</tspan><tspan x="194" dy="0">→</tspan>
+    <tspan x="238" dy="0">ingest_event</tspan><tspan x="392" dy="0">→</tspan>
+    <tspan x="436" dy="0">conversation_control</tspan><tspan x="662" dy="0">→</tspan>
+    <tspan x="706" dy="0">ai_execution</tspan><tspan x="864" dy="0">→</tspan>
+    <tspan x="908" dy="0">document / fact evidence</tspan><tspan x="1174" dy="0">→</tspan>
+    <tspan x="1218" dy="0">send_intent</tspan><tspan x="1350" dy="0">→</tspan>
+    <tspan x="1394" dy="0">send_attempt</tspan>
+  </text>
+  <text x="72" y="756" class="body">预算不再参与准入；ai_generation 仅记录 token 用量与估算成本，供分析展示。</text>
+  <text x="72" y="798" class="small">验证：全新 D1 空库迁移通过；废弃表/列不存在；4 个新索引存在；PRAGMA foreign_key_check 无错误。</text>
+
+  <path d="M518 340 H550" class="edge"/>
+  <path d="M1050 340 H1082" class="edge"/>
+</svg>

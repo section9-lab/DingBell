@@ -28,9 +28,9 @@ Translation and outbound switches default to disabled. Saving a model connection
 Use Node 24.22.x and a persistent, private disk. Run one process against each data directory.
 
 ```sh
-npm ci
-npm run setup:runtimes
-npm run build:node
+pnpm install --frozen-lockfile
+pnpm run setup:runtimes
+pnpm run build:node
 cp .dev.vars.example .env.node
 node --env-file=.env.node dist/node/server/server.mjs
 ```
@@ -39,11 +39,15 @@ Set `APP_BASE_URL` to the exact public origin and configure independent authenti
 
 The standalone build includes its dependencies; the deployed server does not need `node_modules`. A Docker recipe is available at [deploy/node/Dockerfile](deploy/node/Dockerfile). See [installation, secrets and operations](docs/09-self-hosting.md).
 
+### Desktop app
+
+`pnpm run desktop:build:mac` (or `desktop:build:win` / `desktop:build:linux`) wraps the same self-contained Node build in an Electron app that stores data locally and creates the first owner without an email provider. See [desktop app](docs/20-desktop-app.md).
+
 ## Cloud deployments
 
-Cloudflare uses `npm run build` and `npm run deploy:cloudflare`. Provision a D1 database, replace the local-only database placeholder, configure installation secrets, then deploy. The deployment command verifies legacy drain and archives retiring tables before applying migrations and uploading. It also refuses to deploy when a bundled source file is newer than the build, so run `npm run build` after every change. Existing historical data requires the explicit `--archive-retired` option after backup and quiescence; do not bypass this helper with direct migrations. `--dry-run` never queries or changes remote data.
+Cloudflare uses `pnpm run build` and `pnpm run deploy:cloudflare`. Provision a D1 database, replace the local-only database placeholder, configure installation secrets, then deploy. The deployment command verifies legacy drain and archives retiring tables before applying migrations and uploading. It also refuses to deploy when a bundled source file is newer than the build, so run `pnpm run build` after every change. Existing historical data requires the explicit `--archive-retired` option after backup and quiescence; do not bypass this helper with direct migrations. `--dry-run` never queries or changes remote data.
 
-Vercel uses the checked-in [vercel.json](vercel.json) and `npm run build:vercel`. Configure installation secrets plus `DINGBELL_GATEWAY_SECRET`; the adapter creates its own Drive and private business Sandbox. Native queues handle maintenance when no browser is connected. The Drive allows a single writer; this profile is a persistent Node backend and incurs Sandbox/Drive/queue usage. Preview deployments do not own the production business backend.
+Vercel uses the checked-in [vercel.json](vercel.json) and `pnpm run build:vercel`. Configure installation secrets plus `DINGBELL_GATEWAY_SECRET`; the adapter creates its own Drive and private business Sandbox. Native queues handle maintenance when no browser is connected. The Drive allows a single writer; this profile is a persistent Node backend and incurs Sandbox/Drive/queue usage. Preview deployments do not own the production business backend.
 
 First-owner setup runs at `/setup`, requires the installation credential and configured verification email, and resumes the original claim after refresh. Remove `BOOTSTRAP_SECRET` after completing installation. Public registration and raw Agent endpoints stay closed.
 
@@ -52,14 +56,14 @@ Before upgrading an installation that still uses the legacy cloud runtime, pause
 ## Verify
 
 ```sh
-npm run check:platforms
-npm test
-npm run test:portable
+pnpm run check:platforms
+pnpm test
+pnpm run test:portable
 node --test tests/integration/build.test.ts
-npm run check:release
+pnpm run check:release
 ```
 
-`npm run check` runs these checks from installed root dependencies and installs the isolated runtime toolchains. `npm run test:portable` verifies Pi tool termination, native Node business contracts, actual workerd Pi execution, the standalone compiled HTTP artifact and durable object transaction behavior. `npm run test:web:portable` runs current-model configuration, text-publication, same-origin message-image and Push/SSE Chromium regressions; `npm run test:web:cloudflare-smoke` exercises file import against the compiled Pi Worker; install its browser once with `npx playwright install chromium`. `npm run test:web` additionally includes historical UI scenarios that still require migration to current contracts; it is not a portable release-pass claim. The repository has no separate Lint command; source-governance checks run in the test suite.
+`pnpm run check` runs these checks from installed root dependencies and installs the isolated runtime toolchains. `pnpm run test:portable` verifies Pi tool termination, native Node business contracts, actual workerd Pi execution, the standalone compiled HTTP artifact and durable object transaction behavior. `pnpm run test:web:portable` runs current-model configuration, text-publication, same-origin message-image and Push/SSE Chromium regressions; `pnpm run test:web:cloudflare-smoke` exercises file import against the compiled Pi Worker; install its browser once with `pnpm exec playwright install chromium`. `pnpm run test:web` additionally includes historical UI scenarios that still require migration to current contracts; it is not a portable release-pass claim. Run `pnpm run lint` for Biome plus ESLint. ESLint uses `@interlace/eslint-devkit` for project-specific, AI-readable rules; source-governance checks also run in the test suite. See [Lint 与规则持续迭代](docs/23-lint-iteration.md).
 
 Cloud probes require explicit `--isolated-cloud`, create uniquely named synthetic-only resources and clean them up. Local logs, state and test credentials are ignored. Instructions and sanitized evidence are in [probes/deployment](probes/deployment/README.md) and [Vercel native storage](probes/vercel-native/README.md).
 
@@ -76,4 +80,4 @@ Never include customer content, store credentials, database dumps or production 
 
 ## License
 
-DingBell is licensed under [MIT](LICENSE). Dependencies retain their own terms; see [third-party notices](THIRD_PARTY_NOTICES.md) and `npm run licenses:inventory` for every target's locked dependency inventory.
+DingBell is licensed under [MIT](LICENSE). Dependencies retain their own terms; see [third-party notices](THIRD_PARTY_NOTICES.md) and `pnpm run licenses:inventory` for every target's locked dependency inventory.

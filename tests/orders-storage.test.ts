@@ -19,7 +19,7 @@ test('FBS persistence separates frozen windows, postings and source observations
     const folder = new URL('../migrations/', import.meta.url);
     for (const name of readdirSync(folder).filter(name => name.endsWith('.sql')).sort()) db.exec(readFileSync(new URL(name, folder), 'utf8'));
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name);
-    for (const name of ['fbs_sync_window', 'fbs_posting', 'fbs_posting_observation']) assert.ok(tables.includes(name), `${name} must be persisted`);
+    for (const name of ['posting_sync_window', 'posting', 'posting_observation']) assert.ok(tables.includes(name), `${name} must be persisted`);
   } finally { db.close(); }
 });
 
@@ -121,7 +121,7 @@ test('FBS windows and observations commit under real D1 source fences', {timeout
     await db.prepare('UPDATE fbs_sync_window SET due_at=1 WHERE store_id=?').bind(id).run();
     const before=await db.prepare('SELECT since,"to",generation,revision,last_completed_to FROM fbs_sync_window WHERE store_id=?').bind(id).first();
     const claimed=await lease(id);
-    await db.prepare("CREATE TRIGGER synthetic_fbs_prepare_failure BEFORE UPDATE ON fbs_sync_window WHEN NEW.store_id='fbs-prepare-rollback' AND OLD.state='waiting' AND NEW.state='active' BEGIN SELECT RAISE(ABORT,'SYNTHETIC_PREPARE_FAILURE'); END").run();
+    await db.prepare("CREATE TRIGGER synthetic_fbs_prepare_failure BEFORE UPDATE ON posting_sync_window WHEN NEW.store_id='fbs-prepare-rollback' AND NEW.source='fbs_postings' AND OLD.state='waiting' AND NEW.state='active' BEGIN SELECT RAISE(ABORT,'SYNTHETIC_PREPARE_FAILURE'); END").run();
     await assert.rejects(getDueFbsWork(db,claimed),/SYNTHETIC_PREPARE_FAILURE/);
     assert.deepEqual(await db.prepare('SELECT since,"to",generation,revision,last_completed_to FROM fbs_sync_window WHERE store_id=?').bind(id).first(),before);
     assert.deepEqual(await db.prepare('SELECT commit_token,lease_token FROM store_coordinator WHERE store_id=?').bind(id).first(),{commit_token:null,lease_token:claimed.token});
@@ -131,7 +131,7 @@ test('FBS windows and observations commit under real D1 source fences', {timeout
   });
   await context.test('list failure rolls back observations, pending details and window completion together',async()=>{
     const id=await add('fbs-list-rollback'),job=await listWork(id);
-    await db.prepare("CREATE TRIGGER synthetic_fbs_list_failure BEFORE INSERT ON fbs_posting_observation WHEN NEW.store_id='fbs-list-rollback' AND NEW.posting_number='order-1-2' BEGIN SELECT RAISE(ABORT,'SYNTHETIC_FBS_FAILURE'); END").run();
+    await db.prepare("CREATE TRIGGER synthetic_fbs_list_failure BEFORE INSERT ON posting_observation WHEN NEW.store_id='fbs-list-rollback' AND NEW.fulfillment_type='fbs' AND NEW.posting_number='order-1-2' BEGIN SELECT RAISE(ABORT,'SYNTHETIC_FBS_FAILURE'); END").run();
     await assert.rejects(commitFbsList(db,job.lease,job.work,{postings:[posting(),posting('order-1-2')],cursor:null,hasNext:false}),/SYNTHETIC_FBS_FAILURE/);
     const stats=await getFbsCounts(db,actor,id);assert.equal(stats?.postingCount,0);assert.equal(stats?.lastCompletedTo,null);assert.equal(await count(id),0);
     assert.equal((await getDueFbsWork(db,job.lease))?.kind,'list');
@@ -145,12 +145,11 @@ test('FBS windows and observations commit under real D1 source fences', {timeout
     await details(id,posting('order-1-1','unknown_future_status'));assert.equal(await count(id,'details'),2);
     row=await db.prepare('SELECT detail_facts FROM fbs_posting WHERE store_id=?').bind(id).first<any>();
     const saved=JSON.parse(row.detail_facts);assert.equal(saved.orderId,'9000000000817031942');assert.equal(saved.products.length,2);assert.equal(saved.products[0].sku,saved.products[1].sku);assert.equal(saved.products[0].price,'00012.3400');assert.equal(saved.products[1].price,'999999999999999999.00000001');
-    assert.equal(await db.prepare('SELECT count(*) AS n FROM fbs_posting_observation WHERE store_id=? AND source_updated_at IS NOT NULL').bind(id).first('n'),0);
-    await assert.rejects(db.prepare("UPDATE fbs_posting_observation SET facts='{}' WHERE store_id=?").bind(id).run(),/FBS_OBSERVATION_IMMUTABLE/);
+    await assert.rejects(db.prepare("UPDATE fbs_posting_observation SET facts='{}' WHERE store_id=?").bind(id).run(),/POSTING_OBSERVATION_IMMUTABLE/);
   });
   await context.test('detail snapshot failure rolls back completion while old facts remain intact',async()=>{
     const id=await add('fbs-detail-rollback');await list(id);await details(id);const job=await detailWork(id);
-    await db.prepare("CREATE TRIGGER synthetic_fbs_detail_failure BEFORE INSERT ON fbs_posting_observation WHEN NEW.store_id='fbs-detail-rollback' AND NEW.source='details' BEGIN SELECT RAISE(ABORT,'SYNTHETIC_DETAIL_FAILURE'); END").run();
+    await db.prepare("CREATE TRIGGER synthetic_fbs_detail_failure BEFORE INSERT ON posting_observation WHEN NEW.store_id='fbs-detail-rollback' AND NEW.fulfillment_type='fbs' AND NEW.source='details' BEGIN SELECT RAISE(ABORT,'SYNTHETIC_DETAIL_FAILURE'); END").run();
     await assert.rejects(commitFbsDetails(db,job.lease,job.work,posting('order-1-1','changed')),/SYNTHETIC_DETAIL_FAILURE/);
     assert.equal(await count(id,'details'),1);assert.equal(JSON.parse(await db.prepare('SELECT detail_facts FROM fbs_posting WHERE store_id=?').bind(id).first<string>('detail_facts')??'{}').status,'delivered');
   });

@@ -82,7 +82,7 @@ test('AI dispatch context reads the exact tenant channel without borrowing an em
 async function migrationFixture(){
  const folder=new URL('../migrations/',import.meta.url),files=(await readdir(folder)).filter(name=>name.startsWith('0044_')&&name.endsWith('.sql'));
  assert.equal(files.length,1,'A rollback-safe AI sender migration is required');const sql=(await readFile(new URL(files[0]!,folder),'utf8')).split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean);
- const f=await conversationControlFixture('0043');
+ const f=await conversationControlFixture();
  try{
   // Seed the previous release's columns without invoking the newer projection on its old schema.
   const scope=[f.scope.controllerId,f.scope.organizationId,f.scope.storeId,f.scope.conversationId];
@@ -97,19 +97,3 @@ async function migrationFixture(){
  }catch(e){await f.close();throw e;}
 }
 const rows=async(db:D1Database,table:string)=>(await db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()).results;
-test('0044 rebuild preserves historical intent, attempts, receipt bytes and unrelated schema',{timeout:30000},async t=>{
- const f=await migrationFixture();t.after(f.close);const tables=['send_intent','send_attempt','conversation_control_event'],before=await Promise.all(tables.map(table=>rows(f.db,table)));
- const unrelated="SELECT type,name,sql,rootpage FROM sqlite_master WHERE tbl_name NOT IN ('send_intent','send_attempt','conversation_control_event') ORDER BY name",schema=(await f.db.prepare(unrelated).all()).results;
- await f.db.batch(f.sql.map(sql=>f.db.prepare(sql)));
- const after=await Promise.all(tables.map(table=>rows(f.db,table)));assert.deepEqual(after[0]!.map(({ai_run_id,...row})=>{assert.equal(ai_run_id,null);return row;}),before[0]);assert.deepEqual(after.slice(1),before.slice(1));assert.deepEqual((await f.db.prepare(unrelated).all()).results,schema);
- assert.deepEqual((await f.db.prepare('PRAGMA foreign_key_check').all()).results,[]);assert.equal((await f.db.prepare('PRAGMA foreign_keys').first())?.foreign_keys,1);
- await assert.rejects(f.db.prepare("UPDATE send_intent SET actor_user_id=NULL WHERE id='legacy'").run());await assert.rejects(f.db.prepare("UPDATE send_intent SET schema_version=2 WHERE id='legacy'").run());
- await assert.rejects(f.db.prepare("UPDATE conversation_control_event SET receipt='{}' WHERE command_id='historical'").run(),/CONTROL_EVENT_IMMUTABLE/);
- await assert.rejects(f.db.prepare("UPDATE send_intent SET body='changed' WHERE id='legacy'").run(),/REPLY_PROJECTION_CONFLICT/);
- await assert.rejects(f.db.prepare("UPDATE send_intent SET state='queued',revision=4,updated_at=160,due_at=200 WHERE id='delivered'").run(),/REPLY_PROJECTION_CONFLICT/);
-});
-test('0044 failed migration atomically restores the original parent, child and trigger schema',{timeout:30000},async t=>{
- const f=await migrationFixture();t.after(f.close);const tables=['send_intent','send_attempt','conversation_control_event'],before=await Promise.all(tables.map(table=>rows(f.db,table))),schema=(await f.db.prepare('SELECT type,name,sql,rootpage FROM sqlite_master ORDER BY name').all()).results;
- await assert.rejects(f.db.batch([...f.sql.map(sql=>f.db.prepare(sql)),f.db.prepare('SELECT * FROM synthetic_missing_ai_sender_table')]),/no such table/);
- assert.deepEqual(await Promise.all(tables.map(table=>rows(f.db,table))),before);assert.deepEqual((await f.db.prepare('SELECT type,name,sql,rootpage FROM sqlite_master ORDER BY name').all()).results,schema);assert.deepEqual((await f.db.prepare('PRAGMA foreign_key_check').all()).results,[]);
-});

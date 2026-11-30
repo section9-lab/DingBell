@@ -201,9 +201,7 @@ function readV3(row: ProductRowV3, variants: Variant[], variantsTruncated: boole
 
 async function readVariants(db: D1Database, scope: ControlScope, modelId: string | null): Promise<{ variants: Variant[]; truncated: boolean }> {
   if (!modelId) return { variants: [], truncated: false };
-  const rows = (await db.prepare(`SELECT product.id,json_extract(product.facts,'$.name') AS name,
-      json_extract(product.facts,'$.price') AS price,json_extract(product.facts,'$.currency') AS currency,
-      COALESCE(json_extract(product.facts,'$.archived'),json_extract(product.listing,'$.archived')) AS archived,
+  const rows = (await db.prepare(`SELECT product.id,product.name,product.price,product.currency,product.archived,
       product.stock_has_stock AS stockHasStock,product.stock_observed_at AS stockObservedAt,
       profile.attributes_json AS attributesJSON
     FROM product LEFT JOIN product_service_profile profile ON profile.organization_id=product.organization_id
@@ -250,10 +248,8 @@ export async function readAiProductContext(env: { DB?: D1Database }, scope: Cont
   if (resolved.status !== 'matched') return nothing(resolved.status);
 
   if (execution.config.model.promptVersion === SUPPORT_REPLY_V3) {
-    const rows = (await db.prepare(`SELECT json_extract(product.facts,'$.name') AS name,
-        json_extract(product.facts,'$.price') AS price,json_extract(product.facts,'$.currency') AS currency,
-        COALESCE(json_extract(product.facts,'$.archived'),json_extract(product.listing,'$.archived')) AS archived,
-        json_extract(product.facts,'$.primaryImage') AS primaryImage,json_extract(product.facts,'$.images') AS images,
+    const rows = (await db.prepare(`SELECT product.name,product.price,product.currency,product.archived,
+        product.primary_image AS primaryImage,json_extract(product.facts,'$.images') AS images,
         json_extract(product.facts,'$.createdAt') AS createdAt,product.model_id AS modelId,
         product.stock_has_stock AS stockHasStock,product.stock_observed_at AS stockObservedAt,
         product.list_observed_at AS listObservedAt,product.facts_observed_at AS factsObservedAt,
@@ -261,10 +257,10 @@ export async function readAiProductContext(env: { DB?: D1Database }, scope: Cont
         profile.length_mm AS lengthMm,profile.width_mm AS widthMm,profile.height_mm AS heightMm,profile.dimension_unit AS dimensionUnit,
         profile.weight_g AS weightG,profile.weight_unit AS weightUnit,
         profile.description_state AS descriptionState,profile.attributes_state AS attributesState,profile.observed_at AS profileObservedAt
-      FROM product_sku AS alias
+      FROM product_alias AS alias
       JOIN product ON product.id=alias.product_id AND product.store_id=alias.store_id AND product.organization_id=alias.organization_id
       LEFT JOIN product_service_profile profile ON profile.organization_id=product.organization_id AND profile.store_id=product.store_id AND profile.product_id=product.id
-      WHERE alias.organization_id=? AND alias.store_id=? AND alias.sku=?
+      WHERE alias.organization_id=? AND alias.store_id=? AND alias.kind='sku' AND alias.alias=?
       GROUP BY product.id ORDER BY product.id LIMIT 2`)
       .bind(scope.organizationId, scope.storeId, resolved.sku).all<ProductRowV3>()).results;
     if (rows.length === 0) return nothing('not_imported', resolved.sku, resolved.resolvedFrom);
@@ -274,15 +270,13 @@ export async function readAiProductContext(env: { DB?: D1Database }, scope: Cont
   }
 
   const rows = (await db.prepare(`SELECT product.id,
-      COALESCE(json_extract(product.facts,'$.offerId'),json_extract(product.listing,'$.offerId')) AS offerId,
-      json_extract(product.facts,'$.name') AS name,json_extract(product.facts,'$.price') AS price,
-      json_extract(product.facts,'$.currency') AS currency,json_extract(product.facts,'$.archived') AS archived,
-      json_extract(product.facts,'$.primaryImage') AS primaryImage,
+      product.offer_id AS offerId,product.name,product.price,
+      product.currency,product.archived,product.primary_image AS primaryImage,
       product.list_observed_at AS listObservedAt,product.facts_observed_at AS factsObservedAt,
       CASE WHEN MIN(alias.source)!=MAX(alias.source) THEN 'both' ELSE MIN(alias.source) END AS skuSource
-    FROM product_sku AS alias
+    FROM product_alias AS alias
     JOIN product ON product.id=alias.product_id AND product.store_id=alias.store_id AND product.organization_id=alias.organization_id
-    WHERE alias.organization_id=? AND alias.store_id=? AND alias.sku=?
+    WHERE alias.organization_id=? AND alias.store_id=? AND alias.kind='sku' AND alias.alias=?
     GROUP BY product.id ORDER BY product.id LIMIT 2`)
     .bind(scope.organizationId, scope.storeId, resolved.sku).all<ProductRowV2>()).results;
   if (rows.length === 0) return nothing('not_imported', resolved.sku, resolved.resolvedFrom);

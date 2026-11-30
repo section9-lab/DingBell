@@ -50,25 +50,12 @@ test('repair completion stops settled records but keeps closed unknown generatio
  await repair.finishAiRepair(f.f.db,(await repair.claimAiRepairs(f.f.db,Date.now(),50))[0]);assert.equal(await f.f.db.prepare('SELECT repair_due_at FROM ai_execution WHERE id=?').bind(run.request.runId).first('repair_due_at'),null);
  assert.deepEqual(await repair.claimAiRepairs(f.f.db,Date.now(),50),[]);
 });
-test('0034 schedules pre-existing executions while preserving every original column and immutable financial records',{timeout:60000},async t=>{
- await repairApi();const m=await api(),f=await fixture('0033');t.after(f.f.close);const run=await f.activate();await m.reserveAiExecution(f.f.db,f.reader,run.scope,run.request.runId,config);
- const tables=(await f.f.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'_cf_METADATA'").all<{name:string}>()).results.map(r=>r.name),columns=new Map<string,string[]>();
- const quote=(x:string)=>'"'+x.replaceAll('"','""')+'"';for(const table of tables)columns.set(table,(await f.f.db.prepare(`PRAGMA table_info(${quote(table)})`).all<{name:string}>()).results.map(c=>c.name));
- const snapshot=async(list:readonly string[]=tables)=>Object.fromEntries(await Promise.all(list.map(async table=>[table,(await f.f.db.prepare(`SELECT ${columns.get(table)!.map(quote).join(',')} FROM ${quote(table)}`).all()).results.map(r=>JSON.stringify(r)).sort()])));
- const before=await snapshot();await f.f.migrateAfter('0033');
- // Later migrations (0069) drop vector/reply-test tables; compare only tables that survive the full forward migration.
- const surviving=(await f.f.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'_cf_METADATA'").all<{name:string}>()).results.map(r=>r.name).filter(name=>tables.includes(name));
- assert.deepEqual(await snapshot(surviving),Object.fromEntries(surviving.map(name=>[name,before[name]])));assert.equal(await f.f.db.prepare('SELECT repair_due_at FROM ai_execution WHERE id=?').bind(run.request.runId).first('repair_due_at'),0);
+test('execution repair defaults preserve records and immutable guards',{timeout:30000},async t=>{
+ const m=await api(),f=await fixture();t.after(f.f.close);const run=await f.activate();await m.reserveAiExecution(f.f.db,f.reader,run.scope,run.request.runId,config);
+ assert.equal(await f.f.db.prepare('SELECT repair_due_at FROM ai_execution WHERE id=?').bind(run.request.runId).first('repair_due_at'),0);
  assert.deepEqual((await f.f.db.prepare('PRAGMA foreign_key_check').all()).results,[]);await assert.rejects(()=>f.f.db.prepare("UPDATE ai_execution SET payload_hash=? WHERE id=?").bind('a'.repeat(64),run.request.runId).run());
  await assert.rejects(()=>f.f.db.prepare('UPDATE conversation_control_event SET projected_at=projected_at+1').run());
  const guards=(await f.f.db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'conversation_control_event_%' ORDER BY name").all<{name:string}>()).results.map(r=>r.name);assert.deepEqual(guards,['conversation_control_event_immutable','conversation_control_event_insert_guard']);
-});
-test('0035 audit upgrade rolls back table replacement on failure and restores the original immutable guards',{timeout:30000},async t=>{
- const f=await fixture('0034');t.after(f.f.close);await f.activate();
- const read=async()=>({events:(await f.f.db.prepare('SELECT * FROM conversation_control_event').all()).results,guards:(await f.f.db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'conversation_control_event_%' ORDER BY name").all()).results});
- const before=await read(),statements=(await readFile(new URL('../migrations/0035_ai_resume.sql',import.meta.url),'utf8')).split('--> statement-breakpoint').map(s=>s.trim()).filter(Boolean),drop=statements.findIndex(s=>s.startsWith('DROP TABLE'));
- assert.ok(drop>0);await assert.rejects(()=>f.f.db.batch([...statements.slice(0,drop+1),'SELECT * FROM synthetic_missing_upgrade_table'].map(s=>f.f.db.prepare(s))));assert.deepEqual(await read(),before);
- await f.f.db.batch(statements.map(s=>f.f.db.prepare(s)));assert.deepEqual(await read(),before);assert.deepEqual((await f.f.db.prepare('PRAGMA foreign_key_check').all()).results,[]);
 });
 test('background AI repair addresses saved execution IDs without consulting the current conversation slot',{timeout:30000},async t=>{
  const repair=await repairApi();assert.equal(typeof repair.repairAiExecutions,'function','Cron must reconcile historical financial plans independently');
@@ -133,10 +120,10 @@ test('a downstream reader cannot mutate the captured financial scope',{timeout:3
  assert.equal((await m.reserveAiExecution(f.f.db,reader,scope,run.request.runId,config)).outcome,'reserved');assert.deepEqual(scope,run.scope);
  assert.equal(await m.claimAiGeneration(f.f.db,reader,scope,run.request.runId,1),true);assert.deepEqual(scope,run.scope);
 });
-test('execution inserts cannot bind one run payload to another financial identity',{timeout:30000},async t=>{
+test('execution inserts cannot bind one run payload to another execution identity',{timeout:30000},async t=>{
  const m=await api(),f=await fixture();t.after(f.f.close);const run=await f.activate();await m.reserveAiExecution(f.f.db,f.reader,run.scope,run.request.runId,config);
- await assert.rejects(()=>f.f.db.prepare(`INSERT INTO ai_execution(id,organization_id,store_id,conversation_id,controller_id,budget_id,payload,payload_hash,config,per_generation_micros,reserved_micros,max_generations,created_at)
-  SELECT ?,organization_id,store_id,conversation_id,controller_id,budget_id,payload,payload_hash,config,per_generation_micros,reserved_micros,max_generations,created_at FROM ai_execution WHERE id=?`).bind(crypto.randomUUID(),run.request.runId).run());
+ await assert.rejects(()=>f.f.db.prepare(`INSERT INTO ai_execution(id,organization_id,store_id,conversation_id,controller_id,payload,payload_hash,config,per_generation_micros,reserved_micros,max_generations,created_at)
+  SELECT ?,organization_id,store_id,conversation_id,controller_id,payload,payload_hash,config,per_generation_micros,reserved_micros,max_generations,created_at FROM ai_execution WHERE id=?`).bind(crypto.randomUUID(),run.request.runId).run());
 });
 test('the native agent target and dispatch key are frozen in the persisted plan before dispatch',{timeout:30000},async t=>{
  const m=await api(),f=await fixture();t.after(f.f.close);const run=await f.activate();

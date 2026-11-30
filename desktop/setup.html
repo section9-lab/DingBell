@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <meta name="color-scheme" content="light" />
+    <title>DingBell · 首次设置</title>
+    <link rel="stylesheet" href="setup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="brand">
+        <img src="assets/logo.svg" alt="" width="40" height="40" />
+        <div>
+          <p class="eyebrow">DingBell 桌面版</p>
+          <h1>创建本机账号</h1>
+        </div>
+      </header>
+
+      <p class="lede">
+        账号和数据只保存在这台电脑上，不经过任何服务器。创建后即可进入工作区，添加你的第一家店铺。
+      </p>
+
+      <form id="setup-form" novalidate>
+        <div class="field">
+          <label for="email">邮箱</label>
+          <input id="email" name="email" type="email" autocomplete="username" required maxlength="254" />
+          <p class="hint">用于登录，不会发送验证邮件。</p>
+        </div>
+        <div class="field">
+          <label for="name">你的称呼</label>
+          <input id="name" name="name" autocomplete="name" required maxlength="200" />
+        </div>
+        <div class="field">
+          <label for="workspaceName">工作区名称</label>
+          <input id="workspaceName" name="workspaceName" required maxlength="100" value="我的工作区" />
+        </div>
+        <div class="field">
+          <label for="password">密码</label>
+          <input id="password" name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" />
+          <p class="hint">至少 8 个字符。</p>
+        </div>
+
+        <p id="error" class="error" role="alert" hidden></p>
+
+        <button id="submit" type="submit" class="primary">创建并进入工作区</button>
+        <p id="progress" class="progress" role="status" hidden>正在初始化本机数据…</p>
+      </form>
+
+      <footer class="foot">
+        <p>数据目录：本机应用支持目录下的 data 文件夹。请像对待其他本地数据库一样备份它。</p>
+      </footer>
+    </main>
+    <script src="setup.js"></script>
+  </body>
+</html>

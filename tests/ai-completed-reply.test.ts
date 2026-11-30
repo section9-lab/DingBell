@@ -36,7 +36,6 @@ async function close(x:Fixture,outcome:'completed'|'failed'|'aborted'='completed
  await closeAiExecution(x.f.db,x.scope,id,{kind:'runtime_closed',evidenceId:crypto.randomUUID(),instanceId:'ai-support:'+id,receipt:x.receipt,
   outcome,executionClosed:true,providerPermits:execution.generations.length,verifiedAt:Date.now()});
 }
-const budget=async(x:Fixture)=>(await x.f.db.prepare('SELECT * FROM ai_budget').all()).results;
 async function noSend(x:Fixture){
  assert.equal((await x.f.db.prepare('SELECT count(*) n FROM send_intent').first<{n:number}>())?.n,0);
  assert.deepEqual(x.f.providerRequests,[]);assert.deepEqual(x.f.providerErrors,[]);
@@ -49,8 +48,8 @@ test('completed AI reply review retains the exact original intent without reserv
  const execution=await readAiExecution(x.f.db,x.scope,id);assert.ok(execution);assert.equal(execution.status,'settled');assert.equal(execution.remainingReservedMicros,0);
  assert.ok(execution.generations.every(g=>g.usage!==null&&g.chargedMicros!==null&&g.settledAt!==null));
  assert.equal((await m.prepareAiMessage(x.env,x.read,x.scope,id,x.input)).status,'unavailable');assert.equal(await m.reviewAiMessage(x.env,x.read,x.scope,id),null);
- const before=await budget(x),saved=await m.reviewCompletedAiMessage(x.env,x.read,x.scope,id);assert.deepEqual(saved,live);
- assert.deepEqual(await m.reviewCompletedAiMessage(x.env,x.read,x.scope,id),saved);assert.deepEqual(await budget(x),before);
+ const before=await x.f.db.prepare('SELECT * FROM ai_execution WHERE id=?').bind(id).first(),saved=await m.reviewCompletedAiMessage(x.env,x.read,x.scope,id);assert.deepEqual(saved,live);
+ assert.deepEqual(await m.reviewCompletedAiMessage(x.env,x.read,x.scope,id),saved);assert.deepEqual(await x.f.db.prepare('SELECT * FROM ai_execution WHERE id=?').bind(id).first(),before);
  assert.equal(saved!.origin,'ai');assert.equal(saved!.actorUserId,null);assert.equal(saved!.actorMemberId,null);assert.equal(saved!.canSend,false);
  assert.equal(saved!.bodyHash,await knowledgeHash(x.input.body));await noSend(x);
 });
@@ -77,12 +76,10 @@ test('completed review rejects a missing intent',{timeout:30000},async t=>{
  const m=await api(),x=await fixture(false);t.after(x.f.close);
  await generation(x);await close(x);assert.equal(await m.reviewCompletedAiMessage(x.env,x.read,x.scope,x.run.request.runId),null);await noSend(x);
 });
-test('completed reply keeps all kill switches and budget validity but requires no spare admission or reserve',{timeout:30000},async t=>{
+test('completed reply keeps all kill switches but requires no spare admission or reserve',{timeout:30000},async t=>{
  const m=await api(),x=await fixture();t.after(x.f.close);const id=x.run.request.runId;await generation(x);await close(x);
- await x.f.db.prepare('UPDATE ai_budget SET spent_micros=limit_micros,admitted_runs=max_runs').run();
- const before=await budget(x);assert.ok(await m.reviewCompletedAiMessage(x.env,x.read,x.scope,id));assert.deepEqual(await budget(x),before);
+ assert.ok(await m.reviewCompletedAiMessage(x.env,x.read,x.scope,id));
  for(const flag of ['AI_OUTBOUND_ENABLED','OUTBOUND_ENABLED'])for(const value of [undefined,'false','TRUE'])assert.equal(await m.reviewCompletedAiMessage({...x.env,[flag]:value},x.read,x.scope,id),null,flag);
- await x.f.db.prepare('UPDATE ai_budget SET enabled=0').run();assert.equal(await m.reviewCompletedAiMessage(x.env,x.read,x.scope,id),null);
  await noSend(x);
 });
 test('completed reply cannot survive current policy, input, source or DO control revocation',{timeout:60000},async()=>{
