@@ -17,7 +17,9 @@
   },
   "devDependencies": {
     "@types/node": "24.19.1",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "@earendil-works/pi-schema": "1.5.2",
+    "@earendil-works/pi-telemetry": "1.5.2"
   },
   "license": "MIT"
 }
