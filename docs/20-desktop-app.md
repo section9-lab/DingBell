@@ -25,7 +25,21 @@ DingBell 桌面版把同一个独立 Node 构建装进 Electron 外壳，数据�
 - 迁移记录：`dingbell_migrations`，已应用 SQL 的哈希变化会拒绝启动
 - 单写进程：`data/writer.sqlite` 生命周期锁
 
-macOS 默认路径：`~/Library/Application Support/DingBell/data/business.sqlite`。Windows 和 Linux 使用 Electron 的 `app.getPath('userData')`，不需要单独配置数据库连接。
+macOS 默认路径：`~/Library/Application Support/DingBell/data/business.sqlite`。Windows 默认路径是 `%APPDATA%\DingBell\data\business.sqlite`；Linux 使用 Electron 的 `app.getPath('userData')`，不需要单独配置数据库连接。
+
+## Windows 支持
+
+Windows 与 macOS 共用同一套 `dist/node` 运行时，只换 Electron 外壳：进程内 `node:sqlite`、`DINGBELL_LOCAL_MODE=1` 主动轮询和无 Push 的同步路径完全一致。
+
+- 安装包：NSIS，按架构生成 `DingBell-<版本>-x64-win.exe` 与 `DingBell-<版本>-arm64-win.exe`
+- 安装位置：默认当前用户目录（`%LOCALAPPDATA%\Programs\DingBell`），不需要管理员权限
+- 数据位置：`%APPDATA%\DingBell\`，与 macOS 的目录结构相同（`data/`、`desktop-secrets.json`、`account.txt`、`server.log`）
+- 窗口：Windows 保留系统原生标题栏与最小化/最大化/关闭按钮；macOS 仍使用隐藏标题栏
+- 菜单：Windows 顶部菜单包含「帮助 → 检查更新…」与「GitHub 发布页」
+
+**不支持 32 位 Windows（x86 / ia32）**：Electron 从 44.0.0 起不再发布 `win32-ia32` 构建，本项目锁定 Electron 45.5.0。实测 `electron-v45.5.0` 的 release 资产只有 `win32-x64` 与 `win32-arm64`（v43.0.0 仍有 ia32，v44.0.0 起消失）。要回到 32 位只能把 Electron 降级到 43 或更早，这会引入未修复的 Chromium 漏洞，不建议。
+
+Windows 安装包未做 Authenticode 签名，SmartScreen 会提示「未知发布者」，需要点击「更多信息 → 仍要运行」。正式分发应配置 `WIN_CSC_LINK`/`WIN_CSC_KEY_PASSWORD`。
 
 ## 构建与运行
 
@@ -69,8 +83,9 @@ git push origin v0.1.0
 - 启动 10 秒后静默检查 GitHub Release，之后每 6 小时检查一次。
 - 菜单“帮助 → 检查更新…”可立即检查。
 - 检查逻辑在 `desktop/updater.mjs`，只接受高于当前语义版本的 `v*` 标签。
-- 更新包必须是 Release 中的 universal ZIP，且校验 `SHA256SUMS.txt` 中的 SHA-256。
-- 用户点击“立即安装”后，后台脚本等待当前进程退出，把旧 `.app` 移到 `update/backup-<版本>`，复制新版，清理备份并重新打开。
+- 更新包按平台选择：macOS 用 `DingBell-<版本>-universal-mac.zip`，Windows 用 `DingBell-<版本>-x64-win.exe`（或 `-arm64-win.exe`），两者都校验 `SHA256SUMS.txt` 中的 SHA-256。
+- macOS 点击“立即安装”后，后台脚本等待当前进程退出，把旧 `.app` 移到 `update/backup-<版本>`，复制新版，清理备份并重新打开。
+- Windows 点击“立即安装”后，后台 `cmd` 脚本等待 PID 退出，静默运行 NSIS 安装包（`/S`，`runAfterFinish=false`），然后重新启动 `DingBell.exe`；安装位置、数据目录和账号都不变。
 - 数据目录、`desktop-secrets.json` 和账号不会被动；安装失败时脚本恢复旧 `.app`。
 
 macOS 的 Squirrel.Mac 原生自动更新要求新旧包有相同 Apple Team ID；当前 ad-hoc 包没有 Team ID，所以这里使用“校验哈希 + 用户确认 + 自动替换”的自更新路径，而不是 `electron-updater` 的静默 Squirrel 安装。将来换成 Developer ID 签名时，发布资产和校验流程不需要改变。
