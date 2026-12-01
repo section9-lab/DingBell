@@ -59,13 +59,13 @@ pnpm run desktop:build:linux       # AppImage
 
 ## GitHub Release 发布
 
-`.github/workflows/release.yml` 在推送 `v*` 标签时运行：
+`.github/workflows/release.yml` 在推送 `v*` 标签时运行，分三个作业：
 
-1. 校验标签与 `package.json` 版本一致。
-2. 跑类型检查、完整测试与 release 检查。
-3. 构建 universal app bundle，执行 ad-hoc 签名。
-4. 生成 `DingBell-<版本>-universal.dmg`、`DingBell-<版本>-universal-mac.zip` 和 `SHA256SUMS.txt`。
-5. 用 `gh release create` 上传这些文件并生成 Release Notes。
+1. `macos`（`macos-15-intel`，Apple Silicon 池排队很久）：校验标签、类型检查、完整测试、release 检查、构建 universal app bundle、ad-hoc 签名，产出 `DingBell-<版本>-universal.dmg` 与 `DingBell-<版本>-universal-mac.zip`。
+2. `windows`（`windows-latest`）：构建 `--x64` 与 `--arm64` 两个 NSIS 安装包，文件名由 `artifactName` 固定为 `DingBell-<版本>-x64-win.exe` / `DingBell-<版本>-arm64-win.exe`。
+3. `publish`：汇总两个作业的产物，生成 `SHA256SUMS.txt`，删除上一次尝试残留的同名资产，再上传并生成 Release Notes。
+
+Windows 架构必须来自命令行（`--x64` 与 `--arm64` 分开跑）；在 `electron-builder.yml` 里配置多个 arch 会额外产出一个 250 MB 的合并安装包，更新器不会选它。
 
 发布命令：
 
@@ -74,7 +74,7 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
-不要在 GitHub 上先手动创建同名 Release；工作流会用 `--verify-tag` 创建它。
+不要在 GitHub 上先手动创建同名 Release；工作流会用 `--verify-tag` 创建它。重复推送同一标签会重新构建并覆盖资产（publish 步骤会清理残留）。
 
 ## 应用内更新
 
