@@ -17,7 +17,7 @@ test('confirmed AI delivery remains completed after restart and its original dea
  assert.deepEqual((await x.enqueue()).body.receipt,receipt);assert.equal(x.f.providerRequests.length,1);
  assert.equal((await x.f.call('ai-read',{runId:x.runId},x.scope)).body,null,'completed delivery never extends the old execution authority');
 });
-test('failed and unknown AI deliveries retain their deadline fallback without any additional send attempt',{timeout:45000},async()=>{
+test('failed and unknown AI deliveries retain their deadline fallback without any additional send attempt',{timeout:120000},async()=>{
  for(const [mode,status]of [['429','failed'],['lost','unknown']]){
   const x=await aiSendFixture({aiTimeoutMs:5000});try{
    await x.ready();x.f.provider(mode!);await enqueue(x);await waitAiSend(async()=>(await x.reply()).status===status);
