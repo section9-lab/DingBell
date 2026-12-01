@@ -18,8 +18,10 @@ env:
 
 jobs:
   macos:
-    runs-on: macos-latest
-    timeout-minutes: 60
+    # Intel pool: the Apple Silicon pool frequently queues long under capacity limits,
+    # and universal packaging only cross-downloads the arm64 Electron zip.
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
