@@ -43,12 +43,10 @@ mac:
 win:
   icon: desktop/assets/icon.png
   # Deterministic names let the in-app updater match the exact asset for this architecture.
+  # Architectures come from the CLI: configuring several here also emits a combined
+  # installer that the updater never selects.
   artifactName: DingBell-${version}-${arch}-win.${ext}
-  target:
-    - target: nsis
-      arch:
-        - x64
-        - arm64
+  target: nsis
 
 nsis:
   oneClick: false
