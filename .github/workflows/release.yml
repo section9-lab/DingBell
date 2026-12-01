@@ -93,16 +93,12 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           test "$tag" = "$version" || { echo "tag $tag != package version $version"; exit 1; }
       - run: pnpm run build:node
-      # One architecture per invocation: passing both flags makes electron-builder
-      # also emit a 250 MB combined installer that the updater never uses.
+      # Windows 10+ 64-bit x86 only. Passing several architectures makes
+      # electron-builder also emit a combined installer the updater never uses.
       - name: Build Windows installer (x64)
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: pnpm exec electron-builder --win --x64 --config electron-builder.yml --publish never
-      - name: Build Windows installer (arm64)
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: pnpm exec electron-builder --win --arm64 --config electron-builder.yml --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-windows

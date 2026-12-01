@@ -49,9 +49,12 @@ export function releaseArtifactName(version, platform, arch) {
   const normalized = String(version ?? '').replace(/^v/, '');
   if (!/^\d+\.\d+\.\d+$/.test(normalized)) throw new Error('RELEASE_VERSION_INVALID');
   if (platform === 'darwin') return `DingBell-${normalized}-universal-mac.zip`;
+  // Windows 10+ ships a single 64-bit x86 installer; Electron 44 dropped 32-bit
+  // builds and Windows on ARM runs the x64 package under emulation (`process.arch`
+  // still reports `x64`), so no second Windows artifact exists.
   if (platform === 'win32') {
-    if (arch !== 'x64' && arch !== 'arm64') throw new Error('UPDATE_PLATFORM_UNSUPPORTED');
-    return `DingBell-${normalized}-${arch}-win.exe`;
+    if (arch !== 'x64') throw new Error('UPDATE_PLATFORM_UNSUPPORTED');
+    return `DingBell-${normalized}-x64-win.exe`;
   }
   throw new Error('UPDATE_PLATFORM_UNSUPPORTED');
 }

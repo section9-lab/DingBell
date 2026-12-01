@@ -29,20 +29,18 @@ test('each platform maps to its own release artifact name', () => {
   assert.equal(releaseArtifactName('v0.1.1', 'darwin', 'arm64'), 'DingBell-0.1.1-universal-mac.zip');
   assert.equal(releaseArtifactName('v0.1.1', 'darwin', 'x64'), 'DingBell-0.1.1-universal-mac.zip');
   assert.equal(releaseArtifactName('v0.1.1', 'win32', 'x64'), 'DingBell-0.1.1-x64-win.exe');
-  assert.equal(releaseArtifactName('v0.1.1', 'win32', 'arm64'), 'DingBell-0.1.1-arm64-win.exe');
   assert.throws(() => releaseArtifactName('v0.1.1', 'win32', 'ia32'), /UPDATE_PLATFORM_UNSUPPORTED/);
+  assert.throws(() => releaseArtifactName('v0.1.1', 'win32', 'arm64'), /UPDATE_PLATFORM_UNSUPPORTED/);
   assert.throws(() => releaseArtifactName('nightly', 'darwin', 'arm64'), /RELEASE_VERSION_INVALID/);
 });
 
 test('release assets resolve per platform and require the checksum file', () => {
   const macZip = { name: 'DingBell-0.1.1-universal-mac.zip', browser_download_url: 'https://example.invalid/mac.zip' };
   const winExe = { name: 'DingBell-0.1.1-x64-win.exe', browser_download_url: 'https://example.invalid/win.exe' };
-  const armExe = { name: 'DingBell-0.1.1-arm64-win.exe', browser_download_url: 'https://example.invalid/arm.exe' };
   const sums = { name: 'SHA256SUMS.txt', browser_download_url: 'https://example.invalid/SHA256SUMS.txt' };
-  const release = { tag_name: 'v0.1.1', assets: [sums, macZip, winExe, armExe] };
+  const release = { tag_name: 'v0.1.1', assets: [sums, macZip, winExe] };
   assert.deepEqual(selectReleaseAssets(release, 'darwin', 'arm64'), { artifact: macZip, sums });
   assert.deepEqual(selectReleaseAssets(release, 'win32', 'x64'), { artifact: winExe, sums });
-  assert.deepEqual(selectReleaseAssets(release, 'win32', 'arm64'), { artifact: armExe, sums });
   assert.throws(() => selectReleaseAssets({ tag_name: 'v0.1.1', assets: [macZip] }, 'win32', 'x64'), /RELEASE_ASSETS_INCOMPLETE/);
 });
 
@@ -91,7 +89,7 @@ test('Windows preparation rejects a release without the x64 installer', async ()
   const release = {
     tag_name: 'v0.1.1',
     assets: [
-      { name: 'DingBell-0.1.1-arm64-win.exe', browser_download_url: 'https://example.invalid/arm.exe' },
+      { name: 'DingBell-0.1.1-universal-mac.zip', browser_download_url: 'https://example.invalid/mac.zip' },
       { name: 'SHA256SUMS.txt', browser_download_url: 'https://example.invalid/SHA256SUMS.txt' },
     ],
   };

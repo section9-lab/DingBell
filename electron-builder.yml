@@ -42,9 +42,9 @@ mac:
 
 win:
   icon: desktop/assets/icon.png
-  # Deterministic names let the in-app updater match the exact asset for this architecture.
-  # Architectures come from the CLI: configuring several here also emits a combined
-  # installer that the updater never selects.
+  # Windows 10+ 64-bit x86 only (Electron 44 removed 32-bit Windows builds).
+  # The architecture comes from the CLI: configuring several here also emits a
+  # combined installer that the updater never selects.
   artifactName: DingBell-${version}-${arch}-win.${ext}
   target: nsis
 

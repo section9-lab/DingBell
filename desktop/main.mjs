@@ -212,7 +212,11 @@ async function checkForUpdates(interactive = false) {
     }
     if (preparedUpdate?.version !== version) {
       const directory = join(app.getPath('userData'), 'update');
-      preparedUpdate = await prepareUpdate(release, directory, { platform: process.platform, arch: process.arch });
+      preparedUpdate = await prepareUpdate(release, directory, {
+        platform: process.platform,
+        // Only one Windows installer exists, so never depend on how the host reports its architecture.
+        arch: process.platform === 'win32' ? 'x64' : process.arch,
+      });
     }
     writeLog(`update ready: ${version}`);
     await promptUpdate();
