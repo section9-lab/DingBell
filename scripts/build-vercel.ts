@@ -1,12 +1,15 @@
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
+import { pnpmCommand } from './pnpm-command.mjs';
 const root = resolve(import.meta.dirname, '..');
 
 async function pnpm(args: string[], directory = root) {
   const status = await new Promise<number | null>((done, reject) => {
-    const child = spawn('pnpm', args, {
+    const { command, args: commandArgs, shell } = pnpmCommand(args);
+    const child = spawn(command, commandArgs, {
       cwd: directory,
       stdio: 'inherit',
+      shell,
       env: { ...process.env, DO_NOT_TRACK: '1', VERCEL_TELEMETRY_DISABLED: '1' },
     });
     child.once('error', reject);
