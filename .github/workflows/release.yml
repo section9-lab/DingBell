@@ -125,4 +125,9 @@ jobs:
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --title "DingBell $GITHUB_REF_NAME" --generate-notes --verify-tag
           fi
+          # Assets from earlier attempts must not linger: the updater matches exact names.
+          keep=" $(cd assets && ls DingBell-* SHA256SUMS.txt | tr '\n' ' ') "
+          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | while read -r name; do
+            case "$keep" in *" $name "*) ;; *) gh release delete-asset "$GITHUB_REF_NAME" "$name" --yes ;; esac
+          done
           gh release upload "$GITHUB_REF_NAME" assets/DingBell-* assets/SHA256SUMS.txt --clobber
