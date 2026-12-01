@@ -11,14 +11,15 @@ concurrency:
   group: release-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  CI: 'true'
+  WRANGLER_SEND_METRICS: 'false'
+  CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false'
+
 jobs:
   macos:
     runs-on: macos-latest
     timeout-minutes: 60
-    env:
-      CI: 'true'
-      WRANGLER_SEND_METRICS: 'false'
-      CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -56,17 +57,68 @@ jobs:
           codesign --verify --deep --strict "$app"
           ditto -c -k --sequesterRsrc --keepParent "$app" "desktop-release/DingBell-${version}-universal-mac.zip"
           hdiutil create -volname DingBell -srcfolder "$app" -ov -format UDZO "desktop-release/DingBell-${version}-universal.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
+          if-no-files-found: error
+          path: |
+            desktop-release/DingBell-*.dmg
+            desktop-release/DingBell-*-mac.zip
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.1'
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            packages/agent-runtime/pnpm-lock.yaml
+            deploy/cloudflare/pnpm-lock.yaml
+            deploy/vercel/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run setup:runtimes
+      - name: Verify tag matches package version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(node -p "require('./package.json').version")"
+          test "$tag" = "$version" || { echo "tag $tag != package version $version"; exit 1; }
+      - run: pnpm run build:node
+      - name: Build Windows installers
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm exec electron-builder --win --x64 --arm64 --config electron-builder.yml --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          if-no-files-found: error
+          path: |
+            desktop-release/DingBell-*-win.exe
+
+  publish:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
       - name: Write checksums
-        working-directory: desktop-release
-        run: shasum -a 256 DingBell-*.dmg DingBell-*.zip > SHA256SUMS.txt
-      - name: Upload release assets
+        working-directory: assets
+        run: sha256sum DingBell-*.dmg DingBell-*.zip DingBell-*.exe > SHA256SUMS.txt
+      - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            desktop-release/DingBell-*.dmg \
-            desktop-release/DingBell-*.zip \
-            desktop-release/SHA256SUMS.txt \
-            --title "DingBell $GITHUB_REF_NAME" \
-            --generate-notes \
-            --verify-tag
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --title "DingBell $GITHUB_REF_NAME" --generate-notes --verify-tag
+          fi
+          gh release upload "$GITHUB_REF_NAME" assets/DingBell-* assets/SHA256SUMS.txt --clobber

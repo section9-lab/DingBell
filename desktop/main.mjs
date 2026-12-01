@@ -152,30 +152,32 @@ function packagedAppPath() {
   return path.endsWith('.app') ? path : undefined;
 }
 
-async function installUpdate(destination) {
+async function installUpdate() {
   if (!preparedUpdate) return;
   const backupDirectory = join(app.getPath('userData'), 'update', `backup-${preparedUpdate.version}`);
   try {
     const script = await installPreparedUpdate({
-      stagingApp: preparedUpdate.stagingApp,
-      destination,
+      prepared: preparedUpdate,
+      destination: packagedAppPath(),
+      appExecutable: process.execPath,
       backupDirectory,
       pid: process.pid,
+      platform: process.platform,
     });
     writeLog(`update installer staged: ${script}`);
     app.quit();
   } catch (error) {
     writeLog(`update install failed: ${error instanceof Error ? error.message : String(error)}`);
-    dialog.showErrorBox('DingBell 升级失败', '没有权限替换当前应用，请手动下载 DMG 安装。\n发布页会在浏览器中打开。');
+    dialog.showErrorBox('DingBell 升级失败', '升级程序未能启动，请手动下载安装包覆盖安装。\n发布页会在浏览器中打开。');
     void shell.openExternal(RELEASES_URL);
   }
 }
 
 async function promptUpdate() {
   if (!preparedUpdate) return;
-  const destination = packagedAppPath();
+  const destination = process.platform === 'darwin' ? packagedAppPath() : process.execPath;
   if (!destination) {
-    writeLog('update install skipped: cannot locate .app bundle');
+    writeLog('update install skipped: cannot locate application path');
     return;
   }
   const choice = await dialog.showMessageBox({
@@ -186,7 +188,7 @@ async function promptUpdate() {
     message: `发现 DingBell ${preparedUpdate.version}`,
     detail: '更新包已下载并通过 SHA-256 校验。\n点击“立即安装”后应用会退出并自动替换为新版本，本机数据不会改动。',
   });
-  if (choice.response === 0) await installUpdate(destination);
+  if (choice.response === 0) await installUpdate();
 }
 
 async function checkForUpdates(interactive = false) {
@@ -194,7 +196,7 @@ async function checkForUpdates(interactive = false) {
     if (interactive) void dialog.showMessageBox({ type: 'info', message: '开发模式不检查更新', detail: '只有打包后的桌面应用会从 GitHub Release 检查新版本。' });
     return;
   }
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') {
     if (interactive) void shell.openExternal(RELEASES_URL);
     return;
   }
@@ -210,7 +212,7 @@ async function checkForUpdates(interactive = false) {
     }
     if (preparedUpdate?.version !== version) {
       const directory = join(app.getPath('userData'), 'update');
-      preparedUpdate = await prepareUpdate(release, directory);
+      preparedUpdate = await prepareUpdate(release, directory, { platform: process.platform, arch: process.arch });
     }
     writeLog(`update ready: ${version}`);
     await promptUpdate();
@@ -223,23 +225,36 @@ async function checkForUpdates(interactive = false) {
 }
 
 function scheduleUpdateChecks() {
-  if (!app.isPackaged || process.platform !== 'darwin') return;
+  if (!app.isPackaged || (process.platform !== 'darwin' && process.platform !== 'win32')) return;
   setTimeout(() => void checkForUpdates(false), 10_000).unref();
   setInterval(() => void checkForUpdates(false), UPDATE_CHECK_INTERVAL_MS).unref();
 }
 
 function installApplicationMenu() {
-  if (process.platform !== 'darwin') return;
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { role: 'appMenu', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] },
-    { role: 'fileMenu', submenu: [{ role: 'close' }] },
-    { role: 'editMenu', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { role: 'windowMenu', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }] },
-    { label: '帮助', submenu: [
+  const help = {
+    label: '帮助',
+    submenu: [
       { label: '检查更新…', click: () => void checkForUpdates(true) },
       { type: 'separator' },
       { label: 'GitHub 发布页', click: () => void shell.openExternal(RELEASES_URL) },
-    ] },
+    ],
+  };
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] },
+      { role: 'fileMenu', submenu: [{ role: 'close' }] },
+      { role: 'editMenu', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
+      { role: 'windowMenu', submenu: [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }] },
+      help,
+    ]));
+    return;
+  }
+  // Windows and Linux use the same in-app entry so users can update without hunting for the installer.
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'fileMenu', submenu: [{ role: 'quit', label: '退出' }] },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    help,
   ]));
 }
 
@@ -258,6 +273,14 @@ function harden(window) {
   window.webContents.on('will-attach-webview', event => event.preventDefault());
 }
 
+function windowFrameOptions() {
+  // macOS hides the native title bar so the traffic lights sit over the icon rail.
+  // Windows and Linux keep their native frame, because they draw their own caption buttons.
+  return process.platform === 'darwin'
+    ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 12, y: 14 } }
+    : {};
+}
+
 function createMainWindow() {
   const window = new BrowserWindow({
     width: 1440,
@@ -267,9 +290,8 @@ function createMainWindow() {
     show: false,
     title: 'DingBell',
     backgroundColor: '#faf9f6',
-    // Native title bar removed; traffic lights sit over the icon rail.
-    titleBarStyle: 'hidden',
-    trafficLightPosition: { x: 12, y: 14 },
+    autoHideMenuBar: false,
+    ...windowFrameOptions(),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -317,8 +339,7 @@ function createSetupWindow() {
       show: false,
       title: 'DingBell · 首次设置',
       backgroundColor: '#faf9f6',
-      titleBarStyle: 'hidden',
-      trafficLightPosition: { x: 16, y: 16 },
+      ...windowFrameOptions(),
       webPreferences: {
         preload: join(import.meta.dirname, 'preload.cjs'),
         contextIsolation: true,

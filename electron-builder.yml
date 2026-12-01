@@ -42,13 +42,21 @@ mac:
 
 win:
   icon: desktop/assets/icon.png
+  # Deterministic names let the in-app updater match the exact asset for this architecture.
+  artifactName: DingBell-${version}-${arch}-win.${ext}
   target:
-    - nsis
+    - target: nsis
+      arch:
+        - x64
+        - arm64
 
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
+  runAfterFinish: false
+  createDesktopShortcut: true
+  shortcutName: DingBell
 
 linux:
   icon: desktop/assets/icon.png

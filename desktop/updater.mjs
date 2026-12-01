@@ -11,7 +11,6 @@ import { promisify } from 'node:util';
 export const UPDATE_REPOSITORY = 'section9-lab/DingBell';
 export const RELEASES_URL = `https://github.com/${UPDATE_REPOSITORY}/releases`;
 const API_URL = `https://api.github.com/repos/${UPDATE_REPOSITORY}/releases/latest`;
-const ZIP_NAME = /^DingBell-\d+\.\d+\.\d+-universal-mac\.zip$/;
 const SUMS_NAME = 'SHA256SUMS.txt';
 
 /** Parses `v1.2.3` / `1.2.3` into a comparable tuple; pre-release suffixes are ignored. */
@@ -41,12 +40,29 @@ export function parseSha256Sums(text) {
   return sums;
 }
 
-export function selectReleaseAssets(release) {
+/**
+ * Release asset names carry the platform because one release ships one artifact
+ * per operating system. Windows installers are per architecture; macOS uses
+ * the universal bundle for both Apple Silicon and Intel.
+ */
+export function releaseArtifactName(version, platform, arch) {
+  const normalized = String(version ?? '').replace(/^v/, '');
+  if (!/^\d+\.\d+\.\d+$/.test(normalized)) throw new Error('RELEASE_VERSION_INVALID');
+  if (platform === 'darwin') return `DingBell-${normalized}-universal-mac.zip`;
+  if (platform === 'win32') {
+    if (arch !== 'x64' && arch !== 'arm64') throw new Error('UPDATE_PLATFORM_UNSUPPORTED');
+    return `DingBell-${normalized}-${arch}-win.exe`;
+  }
+  throw new Error('UPDATE_PLATFORM_UNSUPPORTED');
+}
+
+export function selectReleaseAssets(release, platform, arch) {
   const assets = Array.isArray(release?.assets) ? release.assets : [];
-  const zip = assets.find(asset => ZIP_NAME.test(asset?.name ?? ''));
+  const expected = releaseArtifactName(release?.tag_name, platform, arch);
+  const artifact = assets.find(asset => asset?.name === expected);
   const sums = assets.find(asset => asset?.name === SUMS_NAME);
-  if (!zip?.browser_download_url || !sums?.browser_download_url) throw new Error('RELEASE_ASSETS_INCOMPLETE');
-  return { zip, sums };
+  if (!artifact?.browser_download_url || !sums?.browser_download_url) throw new Error('RELEASE_ASSETS_INCOMPLETE');
+  return { artifact, sums };
 }
 
 export async function fetchLatestRelease(fetchImpl = fetch) {
@@ -82,8 +98,13 @@ export async function verifyDownload(path, sumsText, assetName) {
   return actual;
 }
 
-async function run(command, args) {
-  await promisify(execFile)(command, args, { maxBuffer: 1024 * 1024 });
+async function fetchSumsText(sums, fetchImpl) {
+  const response = await fetchImpl(sums.browser_download_url, {
+    headers: { 'User-Agent': 'DingBell-Updater' },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`UPDATE_SUMS_${response.status}`);
+  return response.text();
 }
 
 async function findAppBundle(directory) {
@@ -93,49 +114,63 @@ async function findAppBundle(directory) {
   throw new Error('UPDATE_APP_NOT_FOUND');
 }
 
-/** Downloads and verifies the release ZIP, then stages the new app bundle under `directory`. */
-export async function prepareUpdate(release, directory, fetchImpl = fetch) {
+/**
+ * Downloads and verifies the artifact for this platform.
+ * macOS returns the staged `.app` bundle; Windows returns the verified installer,
+ * which replaces the installation itself once the app has exited.
+ */
+export async function prepareUpdate(release, directory, options = {}) {
+  const platform = options.platform ?? process.platform;
+  const arch = options.arch ?? process.arch;
+  const fetchImpl = options.fetchImpl ?? fetch;
   const version = versionFromTag(release?.tag_name);
   if (!version) throw new Error('RELEASE_VERSION_INVALID');
-  const { zip, sums } = selectReleaseAssets(release);
+  const { artifact, sums } = selectReleaseAssets(release, platform, arch);
   const versionDirectory = join(directory, release.tag_name);
-  const zipPath = join(versionDirectory, zip.name);
-  const stageDirectory = join(versionDirectory, 'app');
-  await rm(stageDirectory, { recursive: true, force: true });
-  await mkdir(stageDirectory, { recursive: true });
+  const artifactPath = join(versionDirectory, artifact.name);
+  const sumsText = await fetchSumsText(sums, fetchImpl);
+  await downloadFile(artifact.browser_download_url, artifactPath, fetchImpl);
+  await verifyDownload(artifactPath, sumsText, artifact.name);
+  const resolvedVersion = release.tag_name.replace(/^v/, '');
 
-  const sumsResponse = await fetchImpl(sums.browser_download_url, {
-    headers: { 'User-Agent': 'DingBell-Updater' },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!sumsResponse.ok) throw new Error(`UPDATE_SUMS_${sumsResponse.status}`);
-  const sumsText = await sumsResponse.text();
-  await downloadFile(zip.browser_download_url, zipPath, fetchImpl);
-  await verifyDownload(zipPath, sumsText, zip.name);
-  await run('unzip', ['-q', '-o', zipPath, '-d', stageDirectory]);
-  const stagingApp = await findAppBundle(stageDirectory);
-  return { version: release.tag_name.replace(/^v/, ''), stagingApp };
+  if (platform === 'darwin') {
+    const stageDirectory = join(versionDirectory, 'app');
+    await rm(stageDirectory, { recursive: true, force: true });
+    await mkdir(stageDirectory, { recursive: true });
+    await promisify(execFile)('unzip', ['-q', '-o', artifactPath, '-d', stageDirectory], { maxBuffer: 1024 * 1024 });
+    return { version: resolvedVersion, kind: 'bundle', path: await findAppBundle(stageDirectory) };
+  }
+  if (platform === 'win32') {
+    if (!artifactPath.toLowerCase().endsWith('.exe')) throw new Error('UPDATE_ARTIFACT_INVALID');
+    return { version: resolvedVersion, kind: 'installer', path: artifactPath };
+  }
+  throw new Error('UPDATE_PLATFORM_UNSUPPORTED');
 }
 
 function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
+function batchQuote(value) {
+  return `"${String(value).replace(/"/g, '""')}"`;
+}
+
 /**
  * Replaces a macOS app bundle after the running process exits. The script keeps
  * a backup until the new bundle is in place and relaunches the application.
  */
-export async function installPreparedUpdate({ stagingApp, destination, backupDirectory, pid }) {
+async function installBundle({ source, destination, backupDirectory, pid, platform }) {
   await access(dirname(destination), constants.W_OK);
-  await access(stagingApp, constants.R_OK | constants.X_OK);
+  await access(source, constants.R_OK | constants.X_OK);
   await mkdir(dirname(backupDirectory), { recursive: true });
+  if (platform === 'win32') throw new Error('UPDATE_KIND_MISMATCH');
   const scriptPath = join(dirname(backupDirectory), `install-${Date.now()}.sh`);
   const script = [
     '#!/bin/sh',
     'set -eu',
     `PID=${Number(pid)}`,
     `APP=${shellQuote(destination)}`,
-    `STAGING=${shellQuote(stagingApp)}`,
+    `STAGING=${shellQuote(source)}`,
     `BACKUP=${shellQuote(backupDirectory)}`,
     'while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done',
     'sleep 0.5',
@@ -157,4 +192,59 @@ export async function installPreparedUpdate({ stagingApp, destination, backupDir
   const child = spawn('/bin/sh', [scriptPath], { detached: true, stdio: 'ignore' });
   child.unref();
   return scriptPath;
+}
+
+/**
+ * Windows installers (NSIS) replace the installed files themselves, so the
+ * helper waits for this process to exit, runs the installer silently, then
+ * relaunches the new executable.
+ */
+async function installInstaller({ source, appExecutable, pid, platform }) {
+  if (platform !== 'win32') throw new Error('UPDATE_KIND_MISMATCH');
+  await access(source, constants.R_OK | constants.X_OK);
+  const scriptPath = join(dirname(source), `install-${Date.now()}.cmd`);
+  const script = [
+    '@echo off',
+    'setlocal',
+    `set "PID=${Number(pid)}"`,
+    `set "INSTALLER=${batchQuote(source).slice(1, -1)}"`,
+    `set "APP=${batchQuote(appExecutable).slice(1, -1)}"`,
+    ':wait',
+    'tasklist /FI "PID eq %PID%" 2>nul | find "%PID%" >nul',
+    'if not errorlevel 1 (',
+    '  timeout /t 1 /nobreak >nul',
+    '  goto wait',
+    ')',
+    'timeout /t 2 /nobreak >nul',
+    'start "" /wait "%INSTALLER%" /S',
+    'start "" "%APP%"',
+    'del "%~f0"',
+    '',
+  ].join('\r\n');
+  await writeFile(scriptPath, script, { mode: 0o600 });
+  const child = spawn('cmd.exe', ['/c', scriptPath], { detached: true, stdio: 'ignore', windowsHide: true });
+  child.unref();
+  return scriptPath;
+}
+
+/** Schedules the prepared update to run after the current process exits. */
+export async function installPreparedUpdate(options) {
+  const platform = options.platform ?? process.platform;
+  const prepared = options.prepared;
+  if (!prepared?.path) throw new Error('UPDATE_NOT_PREPARED');
+  if (prepared.kind === 'installer') {
+    return installInstaller({
+      source: prepared.path,
+      appExecutable: options.appExecutable,
+      pid: options.pid,
+      platform,
+    });
+  }
+  return installBundle({
+    source: prepared.path,
+    destination: options.destination,
+    backupDirectory: options.backupDirectory,
+    pid: options.pid,
+    platform,
+  });
 }
