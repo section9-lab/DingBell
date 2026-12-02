@@ -140,6 +140,29 @@ macOS 默认目录：`~/Library/Application Support/DingBell/`。
 - 本地模式启动时 `/api/setup` 与 `/api/workspace-bootstrap` 返回 `setup.local=true`；店铺详情页隐藏 Push 面板，改为显示本机同步说明。各来源的启用/停止、能力检查、错误重试沿用原有机制。
 - 应用关闭时不读 Ozon；再次启动后从持久化游标继续，不重复导入、不补发旧消息。
 
+## 自定义模型网关（桌面版）
+
+模型 Base URL 不是任意填的：`src/modules/company-model/security.ts` 的 `modelBaseUrl()` 只接受
+HTTPS、默认端口、无查询串/片段的地址，且主机名必须在信任列表里。内置的 Pi 供应商目录和一批常见
+供应商主机默认放行；其余主机需要部署级的 `AI_MODEL_ALLOWED_HOSTS`。
+
+桌面版没有“部署管理员”，所以同一条白名单改成读 `~/Library/Application Support/DingBell/desktop-settings.json`
+（Windows 为 `%APPDATA%\DingBell\desktop-settings.json`），启动时注入到 Node 服务的环境变量里：
+
+```json
+{
+  "aiModelAllowedHosts": ["amr-link.open-design.ai"]
+}
+```
+
+- 只写主机名，不要写 `https://`、端口、路径，也不要写通配符。
+- 必须是公网可解析域名；`localhost`、`*.internal`、`*.local`、IP 字面量都会被忽略。
+- 文件不存在是正常的；JSON 损坏或字段类型不对时不会放宽白名单，只在 `server.log` 里记一条警告。
+- 修改后需要重启应用（服务进程只在启动时读取）。
+- 进程环境里已有的 `AI_MODEL_ALLOWED_HOSTS` 会与该文件合并，两者都会被校验。
+
+对应测试：`tests/desktop-settings.test.ts`。
+
 ## 已知限制
 
 - **没有邮件通道**：邀请成员、找回密码、验证码登录都依赖 Resend，桌面版默认不配置。需要这些能力时可在启动环境里提供 `RESEND_API_KEY` 与 `MAIL_FROM`。

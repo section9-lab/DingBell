@@ -4,6 +4,7 @@ import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { readDesktopSettings, settingsEnvironment, SETTINGS_FILE } from './settings.mjs';
 import {
   RELEASES_URL,
   fetchLatestRelease,
@@ -33,6 +34,7 @@ const dataDirectory = join(app.getPath('userData'), 'data');
 const secretsPath = join(app.getPath('userData'), 'desktop-secrets.json');
 const accountPath = join(app.getPath('userData'), 'account.txt');
 const logPath = join(app.getPath('userData'), 'server.log');
+const settingsPath = join(app.getPath('userData'), SETTINGS_FILE);
 
 /**
  * The local owner is created on first launch so the app opens straight into the
@@ -99,8 +101,11 @@ function freePort() {
   });
 }
 
-function startServer(secrets, port) {
+function startServer(secrets, settings, port) {
   const url = `http://127.0.0.1:${port}`;
+  // The allowlist lives in desktop-settings.json because a desktop install has no
+  // deployment operator to set AI_MODEL_ALLOWED_HOSTS before the app starts.
+  const settingsEnv = settingsEnvironment(settings);
   const child = spawn(process.execPath, [join(serverDirectory, 'server.mjs')], {
     env: {
       ...process.env,
@@ -114,6 +119,7 @@ function startServer(secrets, port) {
       NODE_ENV: 'production',
       // No public callback in a desktop install; the coordinator sweeps Ozon on a timer.
       DINGBELL_LOCAL_MODE: '1',
+      ...settingsEnv,
       ...secrets,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -424,8 +430,11 @@ async function boot() {
       await createSetupWindow();
     }
   }
+  const settings = readDesktopSettings(settingsPath);
+  if (settings.warning) writeLog(`desktop settings: ${settings.warning}`);
+  if (settings.aiModelAllowedHosts.length) writeLog(`allowed model hosts: ${settings.aiModelAllowedHosts.join(',')}`);
   const port = await freePort();
-  const started = startServer(secrets, port);
+  const started = startServer(secrets, settings, port);
   server = started.child;
   baseUrl = started.url;
   await waitForHealth(baseUrl, server);
