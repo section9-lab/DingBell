@@ -22,7 +22,7 @@ export const syncReasons: Record<string, string> = {
   provider_unavailable: '平台暂时不可用，已保留进度并安排重试。',
   timed_out: '平台读取超时，已保留进度并安排重试。',
   invalid_credentials: '平台凭证已失效，请更新凭证并重新检查。',
-  credentials_unavailable: '无法打开已保存的凭证，请联系部署管理员或更新凭证。',
+  credentials_unavailable: '无法打开已保存的凭证，请检查服务端加密密钥或更新凭证。',
   chat_list_permission_denied: '当前店铺没有聊天列表读取权限，请检查平台授权。',
   chat_history_permission_denied: '聊天列表可读取，但当前店铺没有消息历史读取权限。请检查平台授权。',
   product_list_permission_denied: '当前店铺没有商品列表读取权限，请检查平台授权。',
@@ -95,7 +95,7 @@ export function StoreSyncPanel({ source = 'chat', companyId, storeId, management
     {waiting && <p className="text-sm leading-6 text-muted-foreground">平台允许继续读取的时间：{date(sync.blockedUntil!)}。停止后重新启用也会保留这段等待。</p>}
     {sync.lastError && <Alert><AlertTitle>{sync.enabled ? '同步暂时等待' : '同步已停止'}</AlertTitle><AlertDescription>{sync.enabled ? syncReasons[sync.lastError] ?? '暂时无法继续读取，系统已保留进度并安排重试。' : (syncReasons[sync.lastError] ?? '同步未能继续，进度已保留。请联系管理员检查后再恢复。').replace('并安排重试', '，等待管理员恢复')}</AlertDescription></Alert>}
     {!!details?.failedCount && <Alert><AlertTitle>部分{resource}详情读取失败</AlertTitle><AlertDescription>已保留这些{resource}及已有资料。{pushDriven?'请核查上方处理记录，重试失败通知或执行一次人工回补。':<>请管理员核查平台记录与详情权限，停止后重新启用{title}可重试。</>}</AlertDescription></Alert>}
-    {!configured && management && <p className="text-sm text-muted-foreground">同步服务尚未配置，请联系部署管理员。已启用的同步仍可停止。</p>}
+    {!configured && management && <p className="text-sm text-muted-foreground">同步服务尚未配置，请先完成服务端配置。已启用的同步仍可停止。</p>}
     {management && !sync.enabled && !canEnable && <p className="text-sm text-muted-foreground">请先通过凭证和{isPosting ? `${mode} 包裹列表` : source === 'products' ? '商品' : '聊天列表'}的只读能力检查，再启用同步。</p>}
     </CardContent>
     <CardFooter className="flex flex-wrap gap-2">

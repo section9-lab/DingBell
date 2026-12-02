@@ -33,7 +33,7 @@ function actorFor(c: Context<ApplicationEnv>): StoreActor {
 function invalid(c: Context<ApplicationEnv>) { return apiError(c, 'INVALID_REQUEST', 'Provide only the fields required for this operation.', 400); }
 function notFound(c: Context<ApplicationEnv>) { return apiError(c, 'NOT_FOUND', 'The company or store is not available.', 404); }
 function changed(c: Context<ApplicationEnv>) { return apiError(c, 'STORE_CHANGED', 'The store or its authorization changed. Refresh before retrying.', 409); }
-function credentialsNotConfigured(c: Context<ApplicationEnv>) { return apiError(c, 'CREDENTIALS_NOT_CONFIGURED', 'Configure deployment encryption before connecting or checking stores.', 503); }
+function credentialsNotConfigured(c: Context<ApplicationEnv>) { return apiError(c, 'CREDENTIALS_NOT_CONFIGURED', 'Configure server encryption before connecting or checking stores.', 503); }
 function credentialsUnavailable(c: Context<ApplicationEnv>) { return apiError(c, 'CREDENTIALS_UNAVAILABLE', 'Saved credentials cannot be opened. Restore their encryption key or replace the store credentials.', 503); }
 
 function offsetFor(c: Context<ApplicationEnv>) {

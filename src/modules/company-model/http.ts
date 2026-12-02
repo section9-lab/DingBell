@@ -98,7 +98,7 @@ export function registerCompanyModelRoutes(app:Hono<ApplicationEnv>,deps:Company
       if(!parsed.success)return apiError(c,'INVALID_REQUEST','Provide a valid model configuration and current version.',400);
       const expectedVersion=parsed.output.expectedVersion;
       if((current?.revision??0)!==expectedVersion)return conflict();
-      if(!credentialConfig(c.env))return apiError(c,'CREDENTIALS_NOT_CONFIGURED','Configure deployment encryption before storing provider keys.',503);
+      if(!credentialConfig(c.env))return apiError(c,'CREDENTIALS_NOT_CONFIGURED','Configure server encryption before storing provider keys.',503);
       const audit=async(outcome:AuditOutcome)=>{await db.prepare('INSERT INTO company_ai_model_audit(id,request_id,organization_id,actor_user_id,action,revision,outcome,created_at) VALUES(?,?,?,?,?,?,?,?)')
         .bind(crypto.randomUUID(),c.get('requestId'),actor.orgId,actor.actorUserId,test?'test':'save',test?expectedVersion:expectedVersion+1,outcome,Date.now()).run();};
       if(test){
@@ -127,7 +127,7 @@ export function registerCompanyModelRoutes(app:Hono<ApplicationEnv>,deps:Company
         const resolved=resolveProviderModel(provider,command.model);
         if(!resolved)return apiError(c,'MODEL_PROVIDER_UNSUPPORTED','Choose a model that the selected provider offers for OAuth.',400);
         api=resolved.model.api;baseUrl=modelBaseUrl(resolved.model.baseUrl,c.env);
-        if(!baseUrl)return apiError(c,'MODEL_URL_REJECTED','Use an approved HTTPS Base URL. Custom gateway hosts require AI_MODEL_ALLOWED_HOSTS at deployment.',400);
+        if(!baseUrl)return apiError(c,'MODEL_URL_REJECTED','Use an approved HTTPS Base URL. Custom gateway hosts must be listed in AI_MODEL_ALLOWED_HOSTS.',400);
         const credential=await readCompanyCredential(db,actor.orgId,provider);
         if(!credential)return apiError(c,'OAUTH_LOGIN_REQUIRED','Sign in to the provider before saving this model.',400);
         secret=credential;
@@ -140,7 +140,7 @@ export function registerCompanyModelRoutes(app:Hono<ApplicationEnv>,deps:Company
           if(!resolved)return apiError(c,'MODEL_PROVIDER_UNSUPPORTED','Choose a model that the selected provider offers for OpenAI Chat Completions.',400);
           api=resolved.model.api;baseUrl=modelBaseUrl(resolved.model.baseUrl,c.env);
         }
-        if(!baseUrl)return apiError(c,'MODEL_URL_REJECTED','Use an approved HTTPS Base URL. Custom gateway hosts require AI_MODEL_ALLOWED_HOSTS at deployment.',400);
+        if(!baseUrl)return apiError(c,'MODEL_URL_REJECTED','Use an approved HTTPS Base URL. Custom gateway hosts must be listed in AI_MODEL_ALLOWED_HOSTS.',400);
         let key=command.apiKey;
         if(!key){
           if(!current)return apiError(c,'MODEL_KEY_REQUIRED','Provide an API key for the first connection.',400);
@@ -149,7 +149,7 @@ export function registerCompanyModelRoutes(app:Hono<ApplicationEnv>,deps:Company
         }
         secret=await sealModelKey(c.env,actor.orgId,expectedVersion+1,baseUrl,command.model,key);
       }
-      if(!baseUrl)return apiError(c,'MODEL_URL_REJECTED','Use an approved HTTPS Base URL. Custom gateway hosts require AI_MODEL_ALLOWED_HOSTS at deployment.',400);
+      if(!baseUrl)return apiError(c,'MODEL_URL_REJECTED','Use an approved HTTPS Base URL. Custom gateway hosts must be listed in AI_MODEL_ALLOWED_HOSTS.',400);
       const result=await auditedChange(audit,async()=>{
         const saved=await insertCompanyModel(db,actor,expectedVersion,provider,api,baseUrl,command.model,secret,command.execution,authType);
         if(!await manager(db,actor))return missing();

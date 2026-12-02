@@ -14,12 +14,12 @@ import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription,DialogF
 import { providerModelOptions,type ModelOption } from '../lib/model-options';
 
 const testFailures:Record<CompanyModelTestFailure,string>={
-  credentials_unavailable:'无法打开已保存的 API Key，请联系部署管理员检查加密密钥，或更新 API Key。',
+  credentials_unavailable:'无法打开已保存的 API Key，请检查服务端加密密钥，或更新 API Key。',
   url_rejected:'已保存的 API 地址不在当前部署允许范围内，请核对 Base URL 和域名白名单。',
   unauthorized:'供应商认证失败（HTTP 401）。请检查 API Key 是否正确或已过期。',
   forbidden:'供应商拒绝调用（HTTP 403）。请在供应商平台检查 API Key、账号及该模型的调用权限；能读取模型列表不代表有推理权限。也可能涉及供应商的账号或区域限制。',
   not_found:'供应商未找到推理接口或模型（HTTP 404）。请核对 Base URL、完整 Model ID，以及模型是否仍开放。',
-  request_rejected:'供应商拒绝了测试请求。地址或模型可能不支持当前流式工具调用参数，请联系部署管理员核查。',
+  request_rejected:'供应商拒绝了测试请求。请核对地址和模型是否支持流式工具调用参数。',
   rate_limited:'供应商限制了调用频率或额度（HTTP 429）。请检查供应商额度，稍后再手动测试。',
   provider_unavailable:'供应商服务暂时不可用，请稍后再手动测试。',
   redirect_refused:'供应商返回了跳转地址。为保护 API Key，系统未跟随跳转，请核对最终的 HTTPS Base URL。',
@@ -29,7 +29,7 @@ const testFailures:Record<CompanyModelTestFailure,string>={
   output_limit:'测试输出被供应商提前截断，尚未完成工具调用；不代表 API Key 一定错误。',
   tool_call_missing:'供应商返回了响应，但没有返回工具调用。请确认该模型支持工具调用；若为推理模型，请换用其他模型后重试。',
   tool_call_invalid:'供应商返回的工具调用格式不受支持，请核对模型的工具调用兼容性。',
-  test_failed:'连接测试未通过，请联系部署管理员核查。',
+  test_failed:'连接测试未通过，请核对地址、模型和密钥。',
 };
 // A fixed display-only sentinel, never a credential or a request-body value.
 const savedKeyMask='****************';
@@ -140,7 +140,7 @@ function ModelForm({data,providers,providersLoading,providersError,fetching,refr
   const providerDescription=isCustom?'自定义网关需要手动填写接口地址和模型；系统会自动尝试读取模型列表。':'来自内嵌 Pi 供应商目录；选择后只需认证并选择模型，无需填写地址。';
   return <Card id="ai-model-settings"><CardHeader><CardTitle>AI 模型</CardTitle><CardDescription>公司所有店铺和客服会话共用一个模型，修改仅影响新发起的请求。</CardDescription></CardHeader>
     <CardContent className="flex flex-col gap-5">
-      {!data.encryptionConfigured&&<p role="alert" className="text-sm text-destructive">部署尚未配置凭证加密，请联系部署管理员配置服务端加密密钥。</p>}
+      {!data.encryptionConfigured&&<p role="alert" className="text-sm text-destructive">尚未配置凭证加密，需要先配置服务端加密密钥。</p>}
       {providersError!=null&&<ErrorNotice error={providersError}/>}
       <form id="company-model-form" className="flex flex-col gap-4" onSubmit={event=>{event.preventDefault();void save();}} aria-busy={busy||listing}>
         <Field><FieldLabel htmlFor="company-model-provider">供应商</FieldLabel><NativeSelect id="company-model-provider" className="w-full min-w-0" value={provider} disabled={disabled} onChange={event=>changeProvider(event.target.value)}><NativeSelectOption value="custom">自定义（OpenAI 兼容接口）</NativeSelectOption>{selectable.map(entry=><NativeSelectOption key={entry.id} value={entry.id}>{entry.name}</NativeSelectOption>)}</NativeSelect><FieldDescription>{providerDescription}</FieldDescription></Field>

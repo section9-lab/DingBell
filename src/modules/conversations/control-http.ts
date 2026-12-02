@@ -218,7 +218,7 @@ export function registerConversationControlRoutes(app: Hono<ApplicationEnv>) {
       }
       if (result.outcome === 'rejected') {
         if (result.code === 'REPLY_NOT_CANCELABLE') return apiError(c, result.code, 'This reply is no longer queued and cannot be canceled. Refresh its result.', 409);
-        if (result.code === 'OUTBOUND_DISABLED') return apiError(c, result.code, 'Outbound replies are disabled for this deployment or store.', 403);
+        if (result.code === 'OUTBOUND_DISABLED') return apiError(c, result.code, 'Outbound replies are disabled for this server or store.', 403);
         if (result.code === 'REPLY_UNAVAILABLE') return apiError(c, result.code, 'The conversation or store is not currently eligible for replies.', 412);
         return apiError(c, result.code, 'The store reply capability has not been verified.', 412);
       }

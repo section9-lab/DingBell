@@ -144,9 +144,9 @@ macOS 默认目录：`~/Library/Application Support/DingBell/`。
 
 模型 Base URL 不是任意填的：`src/modules/company-model/security.ts` 的 `modelBaseUrl()` 只接受
 HTTPS、默认端口、无查询串/片段的地址，且主机名必须在信任列表里。内置的 Pi 供应商目录和一批常见
-供应商主机默认放行；其余主机需要部署级的 `AI_MODEL_ALLOWED_HOSTS`。
+供应商主机默认放行；其余主机需要在 `AI_MODEL_ALLOWED_HOSTS` 里显式允许。
 
-桌面版没有“部署管理员”，所以同一条白名单改成读 `~/Library/Application Support/DingBell/desktop-settings.json`
+桌面版没有独立的管理角色，所以同一条白名单改成读 `~/Library/Application Support/DingBell/desktop-settings.json`
 （Windows 为 `%APPDATA%\DingBell\desktop-settings.json`），启动时注入到 Node 服务的环境变量里：
 
 ```json

@@ -139,7 +139,7 @@ export function LoginPage({
             <Info aria-hidden="true" />
             <AlertTitle>登录服务尚未配置</AlertTitle>
             <AlertDescription>
-              <p>请联系部署管理员完成登录服务配置，再重新检查。</p>
+              <p>登录服务尚未配置，请完成服务端配置后再重新检查。</p>
               <Button variant="outline" size="sm" onClick={retry}>
                 重新检查
               </Button>

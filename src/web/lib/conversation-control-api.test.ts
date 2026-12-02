@@ -104,7 +104,7 @@ test('reply reads reject wrong scope, identity, impossible status combinations a
 test('reply gates preserve explicit rejection codes and Chinese guidance without retries',async t=>{
   const send=method('sendConversationCommand'),input={...command,action:'send_reply',body:'Здравствуйте'};
   for(const [code,status,message] of [
-    ['OUTBOUND_DISABLED',403,'当前部署或店铺尚未开启对外回复。'],
+    ['OUTBOUND_DISABLED',403,'当前服务端或店铺尚未开启对外回复。'],
     ['CAPABILITY_UNVERIFIED',412,'尚未确认店铺的回复权限，请联系管理员核实。'],
     ['REPLY_UNAVAILABLE',412,'当前会话或店铺暂不满足发送条件，请刷新状态后确认。'],
   ] as const){
@@ -283,7 +283,7 @@ test('documented conflicts and unavailable control errors preserve codes, reques
     const mock=t.mock.method(globalThis,'fetch',async()=>Response.json({error:{code},requestId:'request-fixture'},{status}));
     await assert.rejects(write?send('company','conversation',command):read('company','conversation'),(error:any)=>error instanceof ApiError&&error.code===code&&error.requestId==='request-fixture');assert.equal(mock.mock.callCount(),1);mock.mock.restore();
   }
-  assert.equal(new ApiError('CONTROL_NOT_CONFIGURED').message,'会话处理服务尚未配置，请联系部署管理员。');
+  assert.equal(new ApiError('CONTROL_NOT_CONFIGURED').message,'会话处理服务尚未配置，请先完成服务端配置。');
   assert.equal(new ApiError('CONTROL_UNAVAILABLE').message,'暂时无法读取会话处理状态，请重试。');
   assert.equal(new ApiError('CONVERSATION_CHANGED').message,'会话状态已变化，请刷新确认后再操作。');
   assert.equal(new ApiError('TRANSFER_TARGET_UNAVAILABLE').message,'该成员当前无法接手此会话，请重新选择。');

@@ -22,7 +22,7 @@ const syncNames: Record<string, string> = {
 
 type Tone = 'secondary' | 'outline' | 'destructive';
 function syncState(sync: ReadinessSync, configured: boolean): { label: string; tone: Tone; detail: string } {
-  if (!configured) return { label: '部署未配置', tone: 'destructive', detail: '同步运行时或凭证加密密钥未配置，需要部署管理员处理。' };
+  if (!configured) return { label: '尚未配置', tone: 'destructive', detail: '同步运行时或凭证加密密钥未配置，需要在服务端完成配置。' };
   if (!sync.enabled) {
     if (sync.epoch === 0) return { label: '未启用', tone: 'outline', detail: '从未启用，可在店铺详情中开启。' };
     return {
@@ -58,7 +58,7 @@ export function CapabilitiesPage({ company }: { company: Company }) {
     { name: '知识库发布', detail: data.knowledge.published ? `${data.knowledge.published} 篇已发布，共 ${data.knowledge.total} 篇。` : data.knowledge.total ? `${data.knowledge.total} 篇存在草稿，但没有已发布版本，AI 无法引用。` : '还没有知识资料，AI 只能按策略通用回复。', ready: data.knowledge.published > 0, blocked: 'unconfigured', to: workspaceRoutes.knowledge, action: '管理知识' },
     { name: '人工回复发送', detail: deployment.outbound ? '可以在消息中心直接发送回复。' : '消息中心可以撰写草稿，但发送开关未开。', ready: deployment.outbound, blocked: 'disabled', env: ['OUTBOUND_ENABLED'] },
     { name: 'AI 托管接待', detail: !deployment.ai.modelConfigured ? '还没有在「公司设置 > AI 模型」保存可用连接，或缺少运行绑定。' : !deployment.ai.pricesConfigured ? '模型连接已保存，但价格或执行限制不完整。' : '执行配置已保存；每次接待仍需已发布策略及当前店铺权限。', ready: deployment.ai.enabled && deployment.ai.pricesConfigured, blocked: 'unconfigured', to: `${workspaceRoutes.settings}?section=model`, action: '配置模型' },
-    { name: 'AI 自动发送', detail: deployment.aiOutbound && deployment.outbound ? '部署发送开关已开；仍需公司显式授权、策略与店铺发送许可。' : '部署不允许 AI 自动外发；AI 不会直接回复买家。', ready: deployment.aiOutbound && deployment.outbound, blocked: 'disabled', env: ['AI_OUTBOUND_ENABLED', 'OUTBOUND_ENABLED'] },
+    { name: 'AI 自动发送', detail: deployment.aiOutbound && deployment.outbound ? '服务端发送开关已开；仍需公司显式授权、策略与店铺发送许可。' : '服务端不允许 AI 自动外发；AI 不会直接回复买家。', ready: deployment.aiOutbound && deployment.outbound, blocked: 'disabled', env: ['AI_OUTBOUND_ENABLED', 'OUTBOUND_ENABLED'] },
   ];
   const readySteps = steps.filter(step => step.ready).length;
   const syncs = data.stores.flatMap(store => store.sync);

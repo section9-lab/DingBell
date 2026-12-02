@@ -101,14 +101,14 @@ export function BootstrapPage({ reset }: { reset: () => Promise<void> }) {
         ) : status && (!status.configured || !status.emailConfigured) ? (
           <div className="flex flex-col gap-4 rounded-xl border p-5">
             <h2 className="font-medium">安装配置尚未就绪</h2>
-            <p className="text-sm leading-6 text-muted-foreground">请部署管理员完成{!status.configured ? '数据库、登录服务与安装令牌' : ''}{!status.configured && !status.emailConfigured ? '，以及' : ''}{!status.emailConfigured ? '邮件服务' : ''}配置。配置完成前不会创建所有者账号。</p>
+            <p className="text-sm leading-6 text-muted-foreground">需要先完成{!status.configured ? '数据库、登录服务与安装令牌' : ''}{!status.configured && !status.emailConfigured ? '，以及' : ''}{!status.emailConfigured ? '邮件服务' : ''}配置。配置完成前不会创建所有者账号。</p>
             <Button variant="outline" disabled={pending} onClick={() => void run(async () => setStatus(await bootstrapStatus()))}>重新检查</Button>
           </div>
         ) : status && !unlocked ? (
           <form onSubmit={unlock} noValidate aria-busy={pending}>
             <FieldGroup>
               <AccountField id="install-token" label="安装令牌" type="password" autoComplete="off" disabled={pending}
-                hint="由部署管理员提供。令牌仅在当前页面内存中使用，刷新后需要重新输入。"
+                hint="由安装流程生成。令牌仅在当前页面内存中使用，刷新后需要重新输入。"
                 error={errors.token?.message} {...register('token', { required: '请输入安装令牌。' })} />
               <Button type="submit" disabled={pending}>{pending ? <Spinner aria-hidden="true" /> : <KeyRound />}验证安装权限</Button>
             </FieldGroup>

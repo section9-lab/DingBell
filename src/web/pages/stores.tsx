@@ -72,7 +72,7 @@ export function StoresPage({ company, refresh, local = false }: { company: Compa
       </div>
       {management && <Button disabled={pending || !stores.data.configured} onClick={() => setDialog('platform')}><Plus data-icon="inline-start" />添加店铺</Button>}
     </div>
-    {!stores.data.configured && management && <Alert><AlertTitle>店铺凭证加密尚未配置</AlertTitle><AlertDescription>请联系部署管理员配置凭证加密密钥。现有店铺信息仍可查看，配置完成后才能保存或检查凭证。</AlertDescription></Alert>}
+    {!stores.data.configured && management && <Alert><AlertTitle>店铺凭证加密尚未配置</AlertTitle><AlertDescription>需要先配置服务端凭证加密密钥。现有店铺信息仍可查看，配置完成后才能保存或检查凭证。</AlertDescription></Alert>}
     {selectedId ? <>
       <Button className="w-fit" variant="ghost" disabled={pending} onClick={() => setSearch({})}><ArrowLeft data-icon="inline-start" />返回店铺列表</Button>
       {detail.isPending ? <LoadingState>正在读取店铺详情…</LoadingState> : detail.isError || !store ? <ErrorNotice error={detail.error} /> : <>

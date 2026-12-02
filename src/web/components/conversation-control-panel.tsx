@@ -118,7 +118,7 @@ export function ConversationControlPanel({ userId, companyId, conversationId, st
         <Button size="sm" variant="outline" disabled={pending || control.isFetching} onClick={() => void reread().then(confirmed => { if (confirmed) setNotice('已重新读取会话状态。'); })}>刷新托管状态</Button></div>}
       {locked && !control.isError && <Button size="sm" variant="outline" className="mt-2" disabled={pending || control.isFetching}
         onClick={() => void reread().then(confirmed => { if (confirmed) setNotice('已重新读取会话状态。'); })}>刷新托管状态</Button>}
-      {exhausted && <p role="alert" className="mt-1 text-xs text-destructive">会话版本已达到上限，请联系部署管理员检查。</p>}
+      {exhausted && <p role="alert" className="mt-1 text-xs text-destructive">会话版本已达到上限，请检查服务端配置。</p>}
     </div>
     {children}
     {state?.lifecycle === 'open' && state.reception === 'human' && view &&

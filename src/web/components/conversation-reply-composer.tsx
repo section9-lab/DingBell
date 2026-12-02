@@ -87,7 +87,7 @@ export function ConversationReplyComposer({ userId, companyId, conversationId, s
   const outbound = body;
   const blocked = pending || checking || locked || !ready || journal.state !== 'none';
   const gate = view.state.lifecycle === 'resolved' ? '会话已解决，无法回复。'
-    : exhausted ? '会话版本已达到上限，请联系部署管理员。'
+    : exhausted ? '会话版本已达到上限，请检查服务端配置。'
       : !data ? '正在确认回复条件。' : !current ? '会话状态已变化，请刷新回复状态。'
         : !data.historyReady ? '正在整理已有发送记录，完成后可继续回复。'
           : data.readiness.code === 'OUTBOUND_DISABLED' ? '尚未开启对外发送，消息发不出去；草稿和译文可以正常保留。'
@@ -105,7 +105,7 @@ export function ConversationReplyComposer({ userId, companyId, conversationId, s
     } catch (error) {
       if (!active.current) return;
       if (denied(error)) { onDenied(error); return; }
-      setOutboundNotice('未能开启对外发送。若是部署级外发总闸已关闭，请联系部署管理员。');
+      setOutboundNotice('未能开启对外发送。若是服务端外发总闸已关闭，需要先开启。');
     } finally { if (active.current) setOutboundBusy(false); }
   }
 

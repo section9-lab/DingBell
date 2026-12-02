@@ -89,7 +89,7 @@ export function TeamPage({ company, emailConfigured, userId, refresh }: {
                 <div className="md:w-[11rem] md:shrink-0 md:pt-2.5">
                   <p className="text-[15px] font-medium">通过邮箱邀请</p>
                   <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
-                    {emailConfigured ? '对方会收到邀请邮件，确认后加入公司。' : '邮件服务尚未配置，请联系部署管理员。'}
+                    {emailConfigured ? '对方会收到邀请邮件，确认后加入公司。' : '邮件服务尚未配置，请先完成服务端配置。'}
                   </p>
                 </div>
                 <form noValidate aria-busy={pending} className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-start"

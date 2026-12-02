@@ -51,7 +51,7 @@ export function registerAiReceptionRoutes(app:Hono<ApplicationEnv>){
     if(read.receipt&&read.receipt.expectedVersion!==parsed.output.expectedVersion)return apiError(c,'COMMAND_CONFLICT','Keep the original command and expected version when recovering its result.',409);
     if(!read.receipt){
      const config=await companySupportConfigurationView(c.env,actor.orgId);
-     if(!config.enabled)return apiError(c,'AI_DISABLED','Automatic reception is disabled for this deployment.',403);
+     if(!config.enabled)return apiError(c,'AI_DISABLED','Automatic reception is disabled for this server.',403);
      if(!config.modelConfigured||!config.pricesConfigured||config.runReservationMicros===null)return apiError(c,'AI_NOT_CONFIGURED','A reviewed model, pricing configuration and runtime are required.',503);
      const result=await controller.resumeAiReception(scope,actor,parsed.output);
      if(result.outcome==='not_found')return missing();
