@@ -119,6 +119,19 @@ macOS 默认目录：`~/Library/Application Support/DingBell/`。
 
 桌面安装不发验证邮件，也不写 `bootstrap_installation`；账号在本机创建并标记为已验证。登录页只提供密码登录（未配置 Resend 时验证码登录自动隐藏）。
 
+## 成员与权限（没有管理员角色）
+
+DingBell 内部没有“所有者 / 管理员 / 部署管理员”这种分级：**每个已验证的公司成员权限完全相同**。
+
+- 邀请：任何成员都可以用邮箱邀请同事，邀请不再携带角色；对方验证邮箱并确认后直接成为成员。
+- 移除：任何成员都可以移除其他成员；不能移除自己。
+- 公司级配置（时区、模型、回复策略、知识库、店铺、订单历史、导出、账务、推送）对所有成员开放。
+- `member.role` 列仍然存在（better-auth 的适配器要求），但应用只写入 `member`；迁移 `0092_flatten_company_roles` 会删除旧的“至少一名所有者”触发器，把遗留的 owner/admin 行改写成 member，并在改写前把这些行原本隐含的“可访问全部店铺”落成真实 `store_grant` 记录，避免升级后看不到会话。
+- 店铺访问仍然按 `store_grant` 判定：成员只能看到被明确授权的店铺，消息中心、回复、转交和导出都遵循同一份授权。创建店铺的人会自动获得该店铺授权；其他成员由任一成员在「店铺访问权限」里显式授权，随时可以逐店回收。
+- better-auth 的组织接口也会校验角色，因此 `src/modules/identity/config.ts` 给 owner / admin / member 三个内置角色配置了**同一套权限**，避免邀请被 SDK 自己拦下。
+
+对应测试：`tests/membership-*.test.ts`、`tests/invitations-http.test.ts`、`tests/roles.test.ts`、`tests/e2e/membership.spec.ts`。
+
 ## 组织与工作区
 
 单工作区账号（桌面版固定如此）登录后不再出现「选择公司」：`/api/workspace-bootstrap` 在账号只有一个公司时直接把它当作活动工作区，多公司账号仍保留原来的选择页。会话里的 `active_organization_id` 不因此被改写，接口授权仍按 URL 中的 `companyId` 复核成员关系。

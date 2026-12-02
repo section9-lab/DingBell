@@ -3,7 +3,8 @@ import type {CommerceProduct} from './commerce-api';
 
 const pricePattern=/^(0|[1-9][0-9]{0,9})(\.[0-9]{1,4})?$/;
 export const currencies=['CNY','RUB','USD','EUR'] as const;
-export const canRecordSourcing=(role:string)=>role==='owner'||role==='admin';
+/** Every member may record sourcing facts; roles no longer gate this action. */
+export const canRecordSourcing=(_role:string)=>true;
 export function sourcingPrice(product:CommerceProduct){const sourcing=product.sourcing;return sourcing?.purchasePrice?`${sourcing.purchasePrice}${sourcing.purchaseCurrency?` ${sourcing.purchaseCurrency}`:''}`:null;}
 export function linkProblem(value:string){
   if(!value)return null;

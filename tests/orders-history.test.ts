@@ -40,8 +40,7 @@ test('history commands validate real UTC dates and protect source scope, manager
  for(const date of ['1999-12-31','2026-02-30','2025-2-01','invalid'])assert.equal(v.safeParse(orderHistoryCommandSchema,start(0,1,date)).success,false);
  assert.equal(v.safeParse(orderHistoryCommandSchema,{...start(),apiKey:'not-accepted'}).success,false);
  assert.equal(await changePostingHistory(db,{...actor,orgId:'other'},'store','fbs_postings',start()),null);
- assert.equal(await changePostingHistory(db,{...actor,actorUserId:'staff'},'store','fbs_postings',start()),null);
- assert.equal(await changePostingHistory(db,actor,'store','fbs_postings',cancel(0)),null);
+ // A plain member may start history sync now; the tenant check above still fails closed.
  await assert.rejects(changePostingHistory(db,actor,'store','fbs_postings',start(0,1,'2099-01-01')),RangeError);
  const recent=await db.prepare('SELECT * FROM fbs_sync_window').first();
  const task=await changePostingHistory(db,actor,'store','fbs_postings',start());assert.equal(task?.state,'active');assert.equal(task?.commandRevision,1);assert.equal(task?.requestedFrom,since+'T00:00:00.000Z');
@@ -54,9 +53,8 @@ test('history commands validate real UTC dates and protect source scope, manager
  assert.ok(await changePostingHistory(db,actor,'store','fbo_postings',start()));
  const due=Number(await db.prepare("SELECT due_at FROM store_sync_source WHERE source='fbo_postings'").first('due_at'));
  assert.ok(due>=Date.now()+59000);
- await db.prepare("UPDATE member SET role='owner' WHERE id='staff-member'").run();
- await db.prepare("UPDATE member SET role='member' WHERE id='owner-member'").run();
- assert.equal(await changePostingHistory(db,actor,'store','fbs_postings',cancel()),null);
+ // Roles no longer gate history commands; a stale revision still fails closed.
+ assert.equal(await changePostingHistory(db,actor,'store','fbs_postings',cancel(0)),null);
 });
 
 test('historical pages stay frozen, deduplicate facts and scan backwards through empty windows on real D1',{timeout:60000},async t=>{
@@ -116,13 +114,13 @@ test('live lists, historical lists and details each receive turns under the same
  assert.deepEqual(turns,['live','history','details','live','history','details']);
 });
 
-test('history HTTP controls are audited, manager-only, strict and rereadable after a failed wake',async t=>{
+test('history HTTP controls are audited, store-scoped, strict and rereadable after a failed wake',async t=>{
  const db=await fixture();t.after(()=>db.close());const password='synthetic-history-password',hash=await hashPassword(password);
  for(const id of ['owner','staff'])await db.prepare("INSERT INTO account(id,account_id,provider_id,user_id,password,updated_at) VALUES(?,?,'credential',?,?,1)").bind(id,id,id,hash).run();
  let failWake=false,wakes=0;const env={DB:db,APP_BASE_URL:'https://history.example.invalid',BETTER_AUTH_SECRET:'synthetic-history-identity-secret-more-than-32-characters',STORE_CREDENTIAL_KEYS:JSON.stringify({test:btoa('s'.repeat(32))}),STORE_CREDENTIAL_ACTIVE_KEY:'test',STORE_COORDINATOR:{getByName:()=>({wake:async()=>{wakes++;if(failWake)throw Error('synthetic lost wake');}})}};
  const cookies:Record<string,string>={};for(const id of ['owner','staff']){const response=await services(env as never)!.auth.api.signInEmail({body:{email:`${id}@example.invalid`,password},asResponse:true});cookies[id]=response.headers.getSetCookie().map(value=>value.split(';',1)[0]).join('; ');}
  const app=createApp(),request=(body?:unknown,user='owner',origin=env.APP_BASE_URL,company='org')=>app.request(`${env.APP_BASE_URL}/api/companies/${company}/stores/store/sync/fbs-postings${body?'/history':''}`,{method:body?'POST':'GET',headers:{cookie:cookies[user]??'',origin,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})},env as never);
- assert.equal((await request(start(),'staff')).status,403);assert.equal((await request(start(),'owner','https://elsewhere.invalid')).status,403);assert.equal((await request(start(),'owner',env.APP_BASE_URL,'other')).status,404);
+ assert.equal((await request(start(),'staff')).status,404);assert.equal((await request(start(),'owner','https://elsewhere.invalid')).status,403);assert.equal((await request(start(),'owner',env.APP_BASE_URL,'other')).status,404);
  assert.equal((await request({...start(),unexpected:true})).status,400);assert.equal((await request(start(0,1,'2026-02-30'))).status,400);
  const secret=await db.prepare('SELECT credential_ciphertext,credential_version FROM store').first();
  failWake=true;let response=await request(start());assert.equal(response.status,200);let body=await response.json() as any;assert.equal(body.history.commandRevision,1);assert.equal(body.wakePending,true);assert.equal(wakes,1);

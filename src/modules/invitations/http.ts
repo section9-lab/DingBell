@@ -2,7 +2,6 @@ import { and, asc, desc, eq, isNull, lte, or } from 'drizzle-orm';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import * as v from 'valibot';
 import { apiError, authError, jsonResponse, type ApplicationEnv } from '../../http.ts';
-import { canManageCompany } from '../../shared/roles.ts';
 import { auditedChange } from '../audit/operation.ts';
 import { configured, signedIn, limitedBody, companyFor, recorder } from '../identity/http.ts';
 import { invitationServices, services } from '../identity/services.ts';
@@ -15,7 +14,8 @@ import { invitationFlow } from './schema.ts';
 type AppContext = Context<ApplicationEnv>;
 type Invitation = typeof schema.invitation.$inferSelect;
 const email = v.pipe(v.string(), v.trim(), v.toLowerCase(), v.email(), v.maxLength(254));
-const inviteInput = v.strictObject({ email, role: v.picklist(['member', 'admin']) });
+// Invitations no longer carry a role: everyone joins as an equal member.
+const inviteInput = v.strictObject({ email });
 const registrationInput = v.strictObject({ email, name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100)), password: v.pipe(v.string(), v.minLength(8), v.maxLength(128)) });
 const missing = (c: AppContext) => apiError(c, 'NOT_FOUND', 'The invitation or company is not available.', 404);
 const unconfirmed = (c: AppContext, original?: Response) => apiError(c, 'OPERATION_UNCONFIRMED', 'Refresh the invitation state before retrying.', 503, original);
@@ -41,7 +41,7 @@ function state(invitation: Invitation) {
 function unavailable(c: AppContext, invitation: Invitation) {
   if (state(invitation) === 'expired' || invitation.expiresAt.getTime() <= Date.now()) return apiError(c, 'INVITATION_EXPIRED', 'The invitation has expired.', 410);
   if (state(invitation) === 'canceled') return apiError(c, 'INVITATION_REVOKED', 'The invitation was revoked.', 410);
-  if (!['member', 'admin'].includes(invitation.role ?? '')) return apiError(c, 'INVITATION_INVALID', 'The invitation role is not supported.', 409);
+  if (!['member', 'admin', 'owner'].includes(invitation.role ?? '')) return apiError(c, 'INVITATION_INVALID', 'The invitation role is not supported.', 409);
   return null;
 }
 function dto(invitation: Invitation) {
@@ -72,7 +72,6 @@ async function audited(c: AppContext, action: string, organizationId: string, op
 const management: MiddlewareHandler<ApplicationEnv> = async (c, next) => {
   const company = await companyFor(c, c.req.param('companyId')!, c.get('identitySession').user.id);
   if (!company) return missing(c);
-  if (!canManageCompany(company.role)) return apiError(c, 'FORBIDDEN', 'Only company owners and administrators can manage invitations.', 403);
   await next();
 };
 const noFields: MiddlewareHandler<ApplicationEnv> = async (c, next) => {
@@ -103,7 +102,7 @@ export function registerInvitationRoutes(app: Hono<ApplicationEnv>, dependencies
   });
   app.post('/api/companies/:companyId/invitations', configured, injected, limitedBody, signedIn, management, mailReady, async c => {
     const input = v.safeParse(inviteInput, await c.req.json().catch(() => null));
-    if (!input.success) return apiError(c, 'INVALID_REQUEST', 'Provide an email address and member or admin role.', 400);
+    if (!input.success) return apiError(c, 'INVALID_REQUEST', 'Provide a valid email address.', 400);
     const organizationId = c.req.param('companyId');
     const db = c.get('identity').db;
     return audited(c, 'invitation.create', organizationId, async () => {
@@ -116,7 +115,7 @@ export function registerInvitationRoutes(app: Hono<ApplicationEnv>, dependencies
         if (flow && !flow.completedAt) return apiError(c, 'INVITATION_IN_PROGRESS', 'The prior invitation is still being accepted.', 409);
       }
       const mail = trackedMail(c, dependencies);
-      const response = await services(c.env, mail.dependencies)!.auth.handler(nativeRequest(c, 'organization/invite-member', { ...input.output, organizationId }));
+      const response = await services(c.env, mail.dependencies)!.auth.handler(nativeRequest(c, 'organization/invite-member', { email: input.output.email, role: 'member', organizationId }));
       if (!response.ok) return authError(c, response, true);
       if (!mail.accepted()) return unconfirmed(c, response);
       const value = await response.json() as { id: string };
@@ -137,7 +136,7 @@ export function registerInvitationRoutes(app: Hono<ApplicationEnv>, dependencies
     return audited(c, `invitation.${action}`, invitation.organizationId, async () => {
       const mail = action === 'resend' ? trackedMail(c, dependencies) : null;
       const response = await (mail ? services(c.env, mail.dependencies)! : c.get('identity')).auth.handler(nativeRequest(c, action === 'resend' ? 'organization/invite-member' : 'organization/cancel-invitation', action === 'resend'
-        ? { email: invitation.email, role: invitation.role, organizationId: invitation.organizationId, resend: true }
+        ? { email: invitation.email, role: 'member', organizationId: invitation.organizationId, resend: true }
         : { invitationId: invitation.id }));
       if (!response.ok) return authError(c, response, true);
       if (mail && !mail.accepted()) return unconfirmed(c, response);
@@ -192,7 +191,7 @@ export function registerInvitationRoutes(app: Hono<ApplicationEnv>, dependencies
         response = current.status === 'pending'
           ? await scoped.auth.api.acceptInvitation({ headers: c.req.raw.headers, body: { invitationId: invitation.id }, asResponse: true })
           : current.status === 'accepted'
-            ? await scoped.auth.api.addMember({ body: { organizationId: invitation.organizationId, userId: user.id, role: invitation.role === 'admin' ? 'admin' : 'member' }, asResponse: true })
+            ? await scoped.auth.api.addMember({ body: { organizationId: invitation.organizationId, userId: user.id, role: 'member' }, asResponse: true })
             : undefined;
       } catch { /* The member trigger is the receipt even if later SDK work fails. */ }
       const result = await completed();

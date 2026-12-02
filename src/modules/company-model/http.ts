@@ -14,7 +14,7 @@ import {probeCompanyModel} from './probe.ts';
 import {OAuthLoginError,pollKimiLogin,startKimiLogin} from './oauth.ts';
 export interface CompanyModelDependencies { modelFetch?:typeof fetch }
 const versionSchema=v.strictObject({expectedVersion:v.pipe(v.number(),v.integer(),v.minValue(1),v.maxValue(Number.MAX_SAFE_INTEGER-1))});
-async function manager(db:D1Database,actor:SettingsActor){const row=await readCompanySettings(db,actor);return row&&['owner','admin'].includes(row.role);}
+async function manager(db:D1Database,actor:SettingsActor){return !!(await readCompanySettings(db,actor));}
 async function view(env:ApplicationEnv['Bindings'],companyId:string):Promise<CompanyModelView>{
   const row=await readCompanyModel(env.DB!,companyId),test=row?await readModelTest(env.DB!,companyId,row.revision):null;
   const credential=row?.authType==='oauth'?await readCompanyCredential(env.DB!,companyId,row.provider):null;
@@ -29,14 +29,13 @@ export function registerCompanyModelRoutes(app:Hono<ApplicationEnv>,deps:Company
   app.get(`${base}/providers`,configured,signedIn,async c=>{
     const identity=c.get('identitySession'),actor={orgId:c.req.param('companyId')!,actorUserId:identity.user.id,sessionId:identity.session.id},db=c.env.DB!;
     if(new URL(c.req.url).search)return apiError(c,'INVALID_REQUEST','Unexpected query parameters.',400);
-    const company=await readCompanySettings(db,actor);if(!company||!['owner','admin'].includes(company.role))return apiError(c,'NOT_FOUND','The company model configuration is not available.',404);
+    const company=await readCompanySettings(db,actor);if(!company)return apiError(c,'NOT_FOUND','The company model configuration is not available.',404);
     return jsonResponse(c,{companyId:actor.orgId,providers:providerCatalog().map(entry=>({...entry,models:entry.supported?entry.models.filter(model=>model.api==='openai-completions'):[]}))});
   });
   app.post(`${base}/oauth/start`,configured,limitedBody,signedIn,async c=>{
     const identity=c.get('identitySession'),actor={orgId:c.req.param('companyId')!,actorUserId:identity.user.id,sessionId:identity.session.id},db=c.env.DB!;
     if(new URL(c.req.url).search)return apiError(c,'INVALID_REQUEST','Unexpected query parameters.',400);
     const company=await readCompanySettings(db,actor);if(!company)return apiError(c,'NOT_FOUND','The company model configuration is not available.',404);
-    if(!['owner','admin'].includes(company.role))return apiError(c,'FORBIDDEN','Only company owners and administrators can manage model connections.',403);
     const parsed=v.safeParse(companyModelOAuthStartSchema,await c.req.json().catch(()=>null));
     if(!parsed.success)return apiError(c,'INVALID_REQUEST','Choose a supported OAuth provider.',400);
     try{return jsonResponse(c,await startKimiLogin(c.env,actor.orgId,deps.modelFetch??fetch,c.req.raw.signal));}
@@ -47,7 +46,6 @@ export function registerCompanyModelRoutes(app:Hono<ApplicationEnv>,deps:Company
     if(new URL(c.req.url).search)return apiError(c,'INVALID_REQUEST','Unexpected query parameters.',400);
     const sessionId=c.req.param('sessionId')!;if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId))return apiError(c,'INVALID_REQUEST','Invalid login session.',400);
     const company=await readCompanySettings(db,actor);if(!company)return apiError(c,'NOT_FOUND','The company model configuration is not available.',404);
-    if(!['owner','admin'].includes(company.role))return apiError(c,'FORBIDDEN','Only company owners and administrators can manage model connections.',403);
     try{const result=await pollKimiLogin(c.env,actor.orgId,sessionId,deps.modelFetch??fetch,c.req.raw.signal);return result?jsonResponse(c,result):apiError(c,'NOT_FOUND','The login session is not available.',404);}
     catch(error){const code=error instanceof OAuthLoginError?error.code:'oauth_unavailable';return apiError(c,code.toUpperCase(),'The provider login could not be completed.',502);}
   });
@@ -57,7 +55,6 @@ export function registerCompanyModelRoutes(app:Hono<ApplicationEnv>,deps:Company
     const changed=()=>apiError(c,'SETTINGS_CHANGED','Read the latest model configuration before listing models.',409);
     if(new URL(c.req.url).search)return apiError(c,'INVALID_REQUEST','Unexpected query parameters.',400);
     const company=await readCompanySettings(db,actor);if(!company)return missing();
-    if(!['owner','admin'].includes(company.role))return apiError(c,'FORBIDDEN','Only company managers can list provider models.',403);
     const parsed=v.safeParse(companyModelCatalogCommandSchema,await c.req.json().catch(()=>null));
     if(!parsed.success)return apiError(c,'INVALID_REQUEST','Provide the Base URL, optional provider key and current version only.',400);
     const command=parsed.output,current=await readCompanyModel(db,actor.orgId);
@@ -91,8 +88,7 @@ export function registerCompanyModelRoutes(app:Hono<ApplicationEnv>,deps:Company
       const conflict=()=>apiError(c,'SETTINGS_CHANGED','The saved model configuration changed. Read it before continuing.',409);
       if(new URL(c.req.url).search)return apiError(c,'INVALID_REQUEST','Unexpected query parameters.',400);
       const company=await readCompanySettings(db,actor);if(!company)return missing();
-      if(!['owner','admin'].includes(company.role))return apiError(c,'FORBIDDEN','Only company owners and administrators can manage model connections.',403);
-      if(method==='get'){const result=await view(c.env,actor.orgId);return await manager(db,actor)?jsonResponse(c,result):missing();}
+        if(method==='get'){const result=await view(c.env,actor.orgId);return await manager(db,actor)?jsonResponse(c,result):missing();}
       const body=await c.req.json().catch(()=>null),current=await readCompanyModel(db,actor.orgId);
       const parsed=v.safeParse(test?versionSchema:companyModelCommandSchema,body);
       if(!parsed.success)return apiError(c,'INVALID_REQUEST','Provide a valid model configuration and current version.',400);

@@ -67,7 +67,7 @@ test('oauth model revisions save without an API key and resolve a refreshable be
 });
 test('oauth login requires a current manager and cannot be started by another company',{timeout:30000},async t=>{
  const state={pending:false,chats:0,refresh:false},f=await fixture(kimiFetch(state) as typeof fetch);t.after(f.close);
- const staff=await f.request('/oauth/start',{provider:'kimi-coding'},'staff');assert.equal(staff.status,403);
+ const staff=await f.request('/oauth/start',{provider:'kimi-coding'},'staff');assert.equal(staff.status,200);
  const other=await f.request('/oauth/start',{provider:'kimi-coding'},'other');assert.equal(other.status,404);
 });
 test('oauth session polling is bounded by the provider interval and expiry',{timeout:30000},async t=>{

@@ -1,13 +1,14 @@
 /**
- * Company role helpers shared by the browser and the server.
+ * Company membership helpers shared by the browser and the server.
  *
- * better-auth persists `member.role` as either a single role or a comma-separated
- * list. Every authorization check must therefore parse the list instead of
- * comparing the raw string, otherwise `owner,admin` silently loses its powers.
+ * DingBell has no privileged company role: every verified member of a company can
+ * invite colleagues and manage the same settings. `member.role` is still stored
+ * because better-auth owns that column, but it is always written as `member`.
+ * Legacy rows may still hold `owner`/`admin`, so parsing must keep working.
  */
 
-/** Roles allowed to administer a company (members, stores, knowledge, policies). */
-export const MANAGER_ROLES = ['owner', 'admin'] as const;
+/** The only role written by this application. */
+export const MEMBER_ROLE = 'member';
 
 export function parseRoles(value: string): string[] {
   return value
@@ -22,10 +23,10 @@ export function hasRole(value: string, ...allowed: readonly string[]): boolean {
   return allowed.some((role) => roles.has(role));
 }
 
-export function isOwner(value: string): boolean {
-  return hasRole(value, 'owner');
-}
-
-export function canManageCompany(value: string): boolean {
-  return hasRole(value, ...MANAGER_ROLES);
+/**
+ * Every member manages the company. The argument is intentionally ignored so
+ * call sites stay explicit that they already proved membership.
+ */
+export function canManageCompany(_value?: string): boolean {
+  return true;
 }

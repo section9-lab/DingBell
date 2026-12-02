@@ -18,7 +18,6 @@ test('callbacks are store-bound, durably deduplicated, and never import callback
  const state=await(await f.manage()).json() as {push:{queue:{pending:number};events:{target:string}[]}};assert.equal(state.push.queue.pending,1);assert.equal(state.push.events[0]!.target,body.chat_id);assert.equal(JSON.stringify(state).includes('UNTRUSTED_CALLBACK_TEXT'),false);
  const messages=await(await f.request('/conv-a/messages')).json();assert.equal(JSON.stringify(messages).includes('UNTRUSTED_CALLBACK_TEXT'),false);
  assert.equal((await f.callback(result.push.callbackUrl,{...body,seller_id:'2'})).status,404);
- assert.equal((await f.manage({operation:'prepare',expectedRevision:1},'staff')).status,403);
  const rotated=await f.manage({operation:'prepare',expectedRevision:1});assert.equal(rotated.status,200);assert.equal((await f.callback(result.push.callbackUrl,{message_type:'TYPE_PING'})).status,404);
 });
 

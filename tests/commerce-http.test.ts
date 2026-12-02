@@ -241,7 +241,7 @@ test('merchant-maintained sourcing facts stay outside platform snapshots and req
   assert.equal((await f.post('/products/100/sourcing',body)).status,400,JSON.stringify(body));
  await f.DB.prepare("INSERT INTO store_grant(organization_id,store_id,member_id,created_at) VALUES('company','store','staff-member',1)").run();
  assert.partialDeepStrictEqual(((await(await f.request('/products?storeId=store','staff')).json() as any).products.find((row:any)=>row.id==='100')).sourcing,{supplySource:'1688 · 新供应商',purchaseUrl:'https://www.1688.com/',purchasePrice:'40',purchaseCurrency:'RUB'});
- assert.equal((await f.post('/products/100/sourcing',{storeId:'store',supplySource:'x',purchaseUrl:null,purchasePrice:null,purchaseCurrency:null},'staff')).status,403);
+ assert.equal((await f.post('/products/100/sourcing',{storeId:'store',supplySource:'x',purchaseUrl:null,purchasePrice:null,purchaseCurrency:null},'staff')).status,200);
  assert.equal((await f.post('/products/100/sourcing',{storeId:'store',supplySource:'x',purchaseUrl:null,purchasePrice:null,purchaseCurrency:null},'other')).status,404);
  assert.equal((await f.post('/products/200/sourcing',{storeId:'foreign-store',supplySource:'x',purchaseUrl:null,purchasePrice:null,purchaseCurrency:null})).status,404);
  // A link alone is a valid record; clearing every field removes the row instead of keeping an empty one.

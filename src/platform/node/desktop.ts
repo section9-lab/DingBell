@@ -160,7 +160,7 @@ export async function provisionDesktopOwner(options: {
       database.sqlite.prepare('INSERT INTO account (id,account_id,provider_id,user_id,password,created_at,updated_at) VALUES (?,?,?,?,?,?,?)')
         .run(randomUUID(), userId, 'credential', userId, passwordHash, now, now);
       database.sqlite.prepare('INSERT INTO member (id,organization_id,user_id,role,created_at) VALUES (?,?,?,?,?)')
-        .run(randomUUID(), organizationId, userId, 'owner', now);
+        .run(randomUUID(), organizationId, userId, 'member', now);
       database.sqlite.exec('COMMIT');
     } catch (error) {
       database.sqlite.exec('ROLLBACK');

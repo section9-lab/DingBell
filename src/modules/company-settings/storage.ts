@@ -1,9 +1,9 @@
-import { sqlManagesCompany, NOW_MS_WHOLE_SECONDS } from '../../platform/database/sql.ts';
+import { sqlMemberAccess, NOW_MS_WHOLE_SECONDS } from '../../platform/database/sql.ts';
 export type SettingsActor = { orgId: string; actorUserId: string; sessionId: string };
 export type SettingsRecord = { companyId: string; timeZone: string; version: number; updatedAt: number | null; role: string };
 const access = `SELECT 1 FROM member actor JOIN user caller ON caller.id=actor.user_id
   JOIN session login ON login.user_id=caller.id WHERE actor.organization_id=? AND actor.user_id=?
-  AND login.id=? AND login.expires_at>${NOW_MS_WHOLE_SECONDS} AND caller.email_verified=1 AND ${sqlManagesCompany('actor.role')}`;
+  AND login.id=? AND login.expires_at>${NOW_MS_WHOLE_SECONDS} AND caller.email_verified=1 AND ${sqlMemberAccess('actor.role')}`;
 const parameters = (actor: SettingsActor) => [actor.orgId, actor.actorUserId, actor.sessionId];
 
 export function readCompanySettings(db: D1Database, actor: SettingsActor) {

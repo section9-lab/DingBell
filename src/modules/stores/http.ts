@@ -2,14 +2,13 @@ import { and, eq } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import * as v from 'valibot';
 import { apiError, jsonResponse, type ApplicationEnv } from '../../http.ts';
-import { canManageCompany } from '../../shared/roles.ts';
 import { auditedChange, type AuditOutcome } from '../audit/operation.ts';
 import { companyFor, configured, limitedBody, signedIn } from '../identity/http.ts';
 import { member } from '../identity/schema.ts';
 import type { StoreDependencies } from './bindings.ts';
 import { credentialConfig, CredentialError, decryptCredentials, encryptCredentials } from './credentials.ts';
 import { capabilityCodes, inspectOzonCapabilities, unknownCapabilities, type StoreCapability } from './ozon.ts';
-import { beginStoreCheck, changeStoreGrant, changeStoreOutbound, changeStoreState, findStore, finishStoreCheck, insertStore, listStoreGrants, listStores, rotateStoreCredentials, type StoreActor, type StoreRecord } from './storage.ts';
+import { beginStoreCheck, changeStoreGrant, changeStoreOutbound, changeStoreState, findStore, finishStoreCheck, grantStoreToCreator, insertStore, listStoreGrants, listStores, rotateStoreCredentials, type StoreActor, type StoreRecord } from './storage.ts';
 import { bootstrapStoreSync } from '../sync/bootstrap.ts';
 
 const apiKey = v.pipe(v.string(), v.minLength(1), v.maxLength(4096), v.regex(/^[\x21-\x7e]+$/));
@@ -69,7 +68,6 @@ async function authorize(c: Context<ApplicationEnv>, manage: boolean, id?: strin
   const actor = actorFor(c);
   const company = await companyFor(c, actor.orgId, actor.actorUserId);
   if (!company) return notFound(c);
-  if (manage && !canManageCompany(company.role)) return apiError(c, 'FORBIDDEN', 'Only company owners and administrators may manage stores.', 403);
   if (!id) return null;
   return await findStore(c.env.DB!, actor, id, manage) ?? notFound(c);
 }
@@ -113,7 +111,9 @@ export function registerStoreRoutes(app: Hono<ApplicationEnv>, deps: StoreDepend
     const envelope = await encryptCredentials(c.env, { orgId: actor.orgId, storeId: input.id, platformStoreId: input.clientId, credentialVersion: 1 }, { apiKey: input.apiKey });
     return audit(c, 'store.create', input.id, async () => {
       const row = await insertStore(c.env.DB!, actor, input, envelope);
-      return row ? currentDTO(c, row) : apiError(c, 'STORE_EXISTS', 'The store already exists or the company authorization changed. Refresh the store list.', 409);
+      if (!row) return apiError(c, 'STORE_EXISTS', 'The store already exists or the company authorization changed. Refresh the store list.', 409);
+      await grantStoreToCreator(c.env.DB!, actor, row.id);
+      return currentDTO(c, row);
     });
   });
 
@@ -191,7 +191,6 @@ export function registerStoreRoutes(app: Hono<ApplicationEnv>, deps: StoreDepend
     const actor = actorFor(c); const memberId = c.req.param('memberId');
     const target = await c.get('identity').db.select({ role: member.role }).from(member).where(and(eq(member.id, memberId), eq(member.organizationId, actor.orgId))).get();
     if (!target) return notFound(c);
-    if (target.role !== 'member') return apiError(c, 'FORBIDDEN', 'Owners and administrators already have access to all stores.', 403);
     return audit(c, parsed.output.granted ? 'store.grant.add' : 'store.grant.revoke', row.id, async () => {
       const result = await changeStoreGrant(c.env.DB!, actor, { storeId: row.id, memberId, ...parsed.output });
       return result ? jsonResponse(c, { memberId: result.memberId, granted: !!result.granted }) : apiError(c, 'GRANT_CHANGED', 'The grant or membership changed. Refresh access permissions.', 409);

@@ -1,4 +1,4 @@
-import { sqlManagesCompany, NOW_MS_WHOLE_SECONDS } from '../../platform/database/sql.ts';
+import { sqlMemberAccess, NOW_MS_WHOLE_SECONDS } from '../../platform/database/sql.ts';
 import * as v from 'valibot';
 import { replyPolicyConfigSchema, type ReplyPolicyConfig } from '../../shared/reply-policy.ts';
 import type { SettingsActor } from '../company-settings/storage.ts';
@@ -6,7 +6,7 @@ import type { SettingsActor } from '../company-settings/storage.ts';
 export type PolicyActor=SettingsActor;
 const access=`SELECT 1 FROM member actor JOIN user caller ON caller.id=actor.user_id JOIN session login ON login.user_id=caller.id
   WHERE actor.organization_id=? AND actor.user_id=? AND login.id=? AND login.expires_at>${NOW_MS_WHOLE_SECONDS}
-  AND caller.email_verified=1 AND ${sqlManagesCompany('actor.role')}`;
+  AND caller.email_verified=1 AND ${sqlMemberAccess('actor.role')}`;
 const params=(actor:PolicyActor)=>[actor.orgId,actor.actorUserId,actor.sessionId];
 const storesAvailable=(config:string)=>`NOT EXISTS (SELECT 1 FROM json_each(${config},'$.storeIds') requested
   WHERE NOT EXISTS (SELECT 1 FROM store WHERE store.id=requested.value AND store.organization_id=reply_policy.organization_id))`;

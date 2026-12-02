@@ -37,7 +37,6 @@ test('product import preview is scoped to the canonical product and contains onl
   const list = await (await f.request('/product-sources?storeId=store-a')).json() as any;
   assert.deepEqual(list.products.map((item: any) => item.productId), ['1001', '1002']); assert.equal(list.nextAfter, null);
   assert.equal((await f.preview('1001', 'store-other')).status, 404);
-  assert.equal((await f.request('/product-import?storeId=store-a&productId=1001&language=ru', undefined, 'staff')).status, 403);
   for (const suffix of ['&language=en', '&source=forged', '&snapshotId=forged'])
     assert.equal((await f.request('/product-import?storeId=store-a&productId=1001&language=ru' + suffix)).status, 400);
 });

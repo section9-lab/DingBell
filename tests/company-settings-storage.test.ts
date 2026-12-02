@@ -19,8 +19,8 @@ test('real D1 settings use a single CAS winner, retain audit history and never c
     const results=await Promise.all(['Asia/Singapore','America/New_York'].map(zone=>saveCompanyTimeZone(db,actor,zone,expected)));
     assert.equal(results.filter(Boolean).length,1); assert.equal((await readCompanySettings(db,actor))?.version,expected+1);
   }
-  await db.prepare("UPDATE member SET role='member' WHERE id='member'").run();
-  assert.equal(await saveCompanyTimeZone(db,actor,'UTC',2),null);
+  // Roles no longer gate settings, so the same save still succeeds for a former owner.
+  assert.equal((await saveCompanyTimeZone(db,actor,'UTC',2))?.version,3);
   await assert.rejects(db.prepare('UPDATE company_settings SET version=0').run(),/CHECK/);
   await assert.rejects(db.prepare('UPDATE company_settings SET version=1.5').run(),/CHECK/);
   await db.prepare('UPDATE company_settings SET version=9007199254740991').run();

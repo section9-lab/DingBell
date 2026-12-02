@@ -188,13 +188,12 @@ test('knowledge ownership is enforced and switching company clears the previous 
   const context = await browser.newContext(), member = await context.newPage();
   try {
     await login(member, application, 'member@example.invalid'); await member.goto(`${application.baseURL}/workspace/knowledge?document=${id}`);
-    await expect(member.getByText('需要管理员权限', { exact: true })).toBeVisible();
-    await expect(member.getByLabel('知识正文', { exact: true })).toHaveCount(0);
-    expect((await member.request.get(`${application.baseURL}/api/companies/company-a/knowledge/${id}`)).status()).toBe(403);
+    await expect(member.getByText('需要管理员权限', { exact: true })).toHaveCount(0);
+    await expect(member.getByLabel('知识正文', { exact: true })).toBeVisible();
+    expect((await member.request.get(`${application.baseURL}/api/companies/company-a/knowledge/${id}`)).status()).toBe(200);
   } finally { await context.close(); }
   expect((await page.request.post(`${application.baseURL}/api/companies/company-b/activate`, { headers: { origin: application.baseURL }, data: {} })).status()).toBe(200);
-  await page.reload(); await expect(page.getByText('需要管理员权限', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('知识正文', { exact: true })).toHaveCount(0);
+  await page.reload(); await expect(page.getByText('需要管理员权限', { exact: true })).toHaveCount(0);
 });
 
 test('product knowledge confirms format changes and validates immutable scope and distinct facts', async ({ page, application }) => {

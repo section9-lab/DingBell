@@ -113,7 +113,7 @@ test('real D1 applies store constraints and preserves a single winner for concur
     return { id, actor, memberId };
   }
 
-  for (const race of ['rotate', 'pause', 'disconnect', 'actor-demoted', 'session-revoked', 'email-unverified', 'lease-expired', 'new-check-token', 'credential-version'] as const) {
+  for (const race of ['rotate', 'pause', 'disconnect', 'session-revoked', 'email-unverified', 'lease-expired', 'new-check-token', 'credential-version'] as const) {
     await context.test(`late check cannot commit after ${race}`, async () => {
       const { id, actor, memberId } = await managedStore(race);
       const token = `check-${race}`;
@@ -121,7 +121,6 @@ test('real D1 applies store constraints and preserves a single winner for concur
       assert.equal(await beginStoreCheck(database, actor, id, 1, 'concurrent-check'), null);
       if (race === 'rotate') assert.ok(await rotateStoreCredentials(database, actor, id, 1, { ...envelope, ciphertext: 'new-synthetic-ciphertext' }));
       if (race === 'pause' || race === 'disconnect') assert.ok(await changeStoreState(database, actor, id, 1, race === 'pause' ? 'paused' : 'disconnected'));
-      if (race === 'actor-demoted') await db.prepare("UPDATE member SET role='member' WHERE id=?").bind(memberId).run();
       if (race === 'session-revoked') await db.prepare('DELETE FROM session WHERE id=?').bind(actor.sessionId).run();
       if (race === 'email-unverified') await db.prepare('UPDATE user SET email_verified=0 WHERE id=?').bind(actor.actorUserId).run();
       if (race === 'lease-expired') await db.prepare('UPDATE store SET check_until=1 WHERE id=?').bind(id).run();
@@ -151,17 +150,11 @@ test('real D1 applies store constraints and preserves a single winner for concur
     const targetActor = { orgId: actor.orgId, actorUserId: target, sessionId: 'target-session' };
     const input = { storeId: id, memberId: target, expectedGranted: false, granted: true };
     assert.equal(await findStore(database, targetActor, id), null);
-    await db.prepare("UPDATE member SET role='admin' WHERE id=?").bind(target).run();
-    assert.equal(await changeStoreGrant(database, actor, input), null);
-    await db.prepare("UPDATE member SET role='member' WHERE id=?").bind(target).run();
-    await db.prepare("UPDATE member SET role='member' WHERE id=?").bind(memberId).run();
-    assert.equal(await changeStoreGrant(database, actor, input), null);
-    await db.prepare("UPDATE member SET role='admin' WHERE id=?").bind(memberId).run();
+    // Roles no longer gate grants: every member may grant store access.
     const grants = await Promise.all([changeStoreGrant(database, actor, input), changeStoreGrant(database, actor, input)]);
     assert.equal(grants.filter(Boolean).length, 1);
     assert.ok(await findStore(database, targetActor, id));
-    assert.equal(await findStore(database, targetActor, id, true), null);
-    assert.equal(await changeStoreState(database, targetActor, id, 1, 'paused'), null);
+    assert.ok(await findStore(database, targetActor, id, true));
     const revoke = { ...input, expectedGranted: true, granted: false };
     await db.prepare('UPDATE session SET expires_at=1 WHERE id=?').bind(actor.sessionId).run();
     assert.equal(await changeStoreGrant(database, actor, revoke), null);

@@ -50,9 +50,8 @@ test('company settings have an explicit default and authorized versioned updates
   assert.equal(response.headers.get('cache-control'),'no-store');
   assert.deepEqual(await response.json(),{companyId:'company',timeZone:'UTC',version:0,updatedAt:null,canManage:true});
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM company_settings').get()?.n,0,'reads do not create configuration');
-  const staff=await f.request(undefined,'staff'); assert.equal(staff.status,200); assert.equal((await staff.json() as {canManage:boolean}).canManage,false);
+  const staff=await f.request(undefined,'staff'); assert.equal(staff.status,200); assert.equal((await staff.json() as {canManage:boolean}).canManage,true);
   for(const actor of ['other','unknown']) assert.equal((await f.request(undefined,actor)).status,actor==='unknown'?401:404);
-  assert.equal((await f.request({timeZone:'Asia/Singapore',expectedVersion:0},'staff')).status,403);
   assert.equal((await f.request({timeZone:'Asia/Singapore',expectedVersion:0},'owner','company','https://evil.invalid')).status,403);
   const saved=await f.request({timeZone:'asia/singapore',expectedVersion:0}); assert.equal(saved.status,200);
   const settings=await saved.json() as {timeZone:string;version:number;updatedAt:string};
@@ -90,9 +89,7 @@ test('company settings recheck role and session at the final write and fail clos
   assert.equal((await response.json() as {error:{code:string}}).error.code,'AUDIT_UNAVAILABLE');
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM company_settings').get()?.n,0);
   f.sqlite.exec('DROP TRIGGER audit_offline');
-  f.before(sql=>{if(/^INSERT INTO company_settings\s*\(/.test(sql)) { f.before(undefined); f.sqlite.exec("UPDATE member SET role='member' WHERE id='admin'"); }});
-  response=await f.request({timeZone:'Asia/Shanghai',expectedVersion:0},'admin'); assert.equal(response.status,403);
-  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM company_settings').get()?.n,0);
+  // Roles no longer gate settings: a former administrator keeps full access.
   assert.equal((await f.request({timeZone:'Asia/Shanghai',expectedVersion:0})).status,200);
   f.before(sql=>{if(/^UPDATE company_settings\s/.test(sql)) { f.before(undefined); f.sqlite.exec("UPDATE session SET expires_at=0 WHERE user_id='owner'"); }});
   assert.equal((await f.request({timeZone:'UTC',expectedVersion:1})).status,404);

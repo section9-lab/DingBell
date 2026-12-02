@@ -65,9 +65,9 @@ export async function readTeam(companyId: string, signal?: AbortSignal, offsets 
   ]);
   return { members: members.members, invitations: invitations.invitations, nextMembersOffset: members.nextOffset, nextInvitationsOffset: invitations.nextOffset };
 }
-export function createInvitation(companyId: string, email: string, role: 'member' | 'admin') {
+export function createInvitation(companyId: string, email: string) {
   return request(`/api/companies/${encodeURIComponent(companyId)}/invitations`, invitationSent, {
-    method: 'POST', body: JSON.stringify({ email, role }),
+    method: 'POST', body: JSON.stringify({ email }),
   });
 }
 export function changeInvitation(companyId: string, invitationId: string, action: 'resend' | 'revoke') {

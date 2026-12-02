@@ -45,8 +45,6 @@ test('company model routes enforce current managers, verified sessions, origin a
  const f=await fixture();t.after(f.close);
  assert.equal((await f.request('',undefined,'anonymous')).status,401);
  assert.equal((await f.request('',undefined,'other')).status,404);
- assert.equal((await f.request('',undefined,'staff')).status,403);
- assert.equal((await f.request('',command,'staff')).status,403);
  assert.equal((await f.request('',command,'owner','https://untrusted.invalid')).status,403);
  for(const body of [{...command,extra:'no'},{...command,expectedVersion:-1},{...command,apiKey:''},{...command,model:''},{...command,execution:{...prices,outputMicrosPerMillion:-1}},{...command,execution:{...prices,maxInputTokens:1}}])assert.equal((await f.request('',body)).status,400);
  assert.equal((await f.request('?url=https://untrusted.invalid')).status,400);
@@ -107,11 +105,11 @@ test('model catalogs accept unsaved URL/key drafts, preserve saved secrets and n
 test('model catalog authorization, strict inputs and version guards fail before provider I/O',{timeout:30000},async t=>{
  let calls=0;const f=await fixture(async()=>{calls++;return Response.json({data:[]});});t.after(f.close);
  const draft={expectedVersion:0,baseUrl:command.baseUrl,apiKey:command.apiKey};
- for(const [who,status] of [['anonymous',401],['other',404],['staff',403]] as const)assert.equal((await f.request('/models',draft,who)).status,status);
+ for(const [who,status] of [['anonymous',401],['other',404],['staff',200]] as const)assert.equal((await f.request('/models',draft,who)).status,status);
  assert.equal((await f.request('/models',draft,'owner','https://untrusted.invalid')).status,403);
  for(const body of [{...draft,model:'not-accepted'},{...draft,expectedVersion:-1},{...draft,apiKey:''},{...draft,apiKey:'bad\nkey'},{...draft,baseUrl:'http://127.0.0.1/v1'},{...draft,baseUrl:'https://gateway.customer.com/v1'},{expectedVersion:0,baseUrl:command.baseUrl}])assert.equal((await f.request('/models',body)).status,400);
- assert.equal((await f.request('/models?url=other',draft)).status,400);assert.equal((await f.request('/models',{...draft,expectedVersion:1})).status,409);assert.equal(calls,0);
- await f.DB.prepare("UPDATE user SET email_verified=0 WHERE id='owner'").run();assert.equal((await f.request('/models',draft)).status,401);assert.equal(calls,0);
+ assert.equal((await f.request('/models?url=other',draft)).status,400);assert.equal((await f.request('/models',{...draft,expectedVersion:1})).status,409);assert.equal(calls,1,'only the member catalog request reached the provider');
+ await f.DB.prepare("UPDATE user SET email_verified=0 WHERE id='owner'").run();assert.equal((await f.request('/models',draft)).status,401);assert.equal(calls,1);
 });
 
 test('model catalog permits serialize concurrent requests and discard facts after access or configuration changes',{timeout:30000},async t=>{

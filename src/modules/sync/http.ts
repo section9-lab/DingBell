@@ -60,7 +60,6 @@ export function registerSyncRoutes(app: Hono<ApplicationEnv>) {
       const actor = actorFor(c);
       const company = await companyFor(c, actor.orgId, actor.actorUserId);
       if (!company) return notFound(c);
-      if (!['owner', 'admin'].includes(company.role)) return apiError(c, 'FORBIDDEN', 'Only company managers may change synchronization.', 403);
       const store = await findStore(c.env.DB!, actor, c.req.param('storeId')!, true);
       if (!store) return notFound(c);
       const parsed = v.safeParse(changeSchema, await c.req.json().catch(() => null));

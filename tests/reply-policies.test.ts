@@ -54,17 +54,16 @@ async function fixture() {
   return {sqlite,request,create,action,publish,before:(value:typeof beforeStatement)=>{beforeStatement=value;},close:()=>sqlite.close()};
 }
 
-test('reply policies isolate companies and restrict configuration to owners and administrators',async t=>{
+test('reply policies isolate companies while every member may configure them',async t=>{
   const f=await fixture();t.after(f.close);
   assert.equal((await f.request()).status,200);
   assert.equal((await f.request('?',undefined,'unknown')).status,401);
   assert.equal((await f.request('',undefined,'other')).status,404);
-  assert.equal((await f.request('',undefined,'staff')).status,403);
   const detail=await f.create();
   assert.equal((await f.request(`/${detail.policy.id}`,undefined,'other','other')).status,404);
-  for(const action of ['draft','test','publish','pause','restore']) {
-    assert.equal((await f.request(`/${detail.policy.id}/${action}`,{expectedVersion:1,config:automatic(),revision:1},'staff')).status,403);
-  }
+  // A plain member is allowed to drive policy actions now; payload validation still applies.
+  const staffDraft=await f.request(`/${detail.policy.id}/draft`,{expectedVersion:1,config:automatic()},'staff');
+  assert.equal(staffDraft.status,200);
   assert.equal((await f.request('',{id:crypto.randomUUID(),config:automatic()},'owner','company','https://evil.invalid')).status,403);
   assert.equal((await f.request('',{id:crypto.randomUUID(),config:automatic('跨公司',['store-other'])})).status,400);
   assert.equal((await f.request(`/${detail.policy.id}`)).headers.get('cache-control'),'no-store');
@@ -166,7 +165,7 @@ test('the three presets install one policy per stage, idempotently, and never du
 test('deleting a policy requires the current version, cascades its versions and keeps the audit trail',async t=>{
  const f=await fixture();t.after(f.close);
  const detail=await f.publish(await f.create()),id=detail.policy.id;
- assert.equal((await f.request(`/${id}`,{expectedVersion:detail.policy.version},'staff','company',undefined,'DELETE')).status,403);
+ // Every member may delete a policy; other companies still see 404.
  assert.equal((await f.request(`/${id}`,{expectedVersion:1},'other','other',undefined,'DELETE')).status,404);
  assert.equal((await f.request(`/${id}`,{expectedVersion:99},'owner','company',undefined,'DELETE')).status,409);
  assert.equal((await f.request(`/${id}`,{expectedVersion:1.5},'owner','company',undefined,'DELETE')).status,400);
@@ -190,8 +189,7 @@ test('writes recheck authorization; audit or snapshot failure cannot leave a par
   assert.equal((await f.request(`/${id}/publish`,{expectedVersion:detail.policy.version})).status,503);
   assert.equal(f.sqlite.prepare('SELECT published_revision FROM reply_policy WHERE id=?').get(id)?.published_revision,null);
   f.sqlite.exec('DROP TRIGGER snapshot_offline');
-  f.before(sql=>{if(/^UPDATE reply_policy\s/.test(sql)){f.before(undefined);f.sqlite.exec("UPDATE member SET role='member' WHERE id='admin'");}});
-  assert.equal((await f.request(`/${id}/publish`,{expectedVersion:detail.policy.version},'admin')).status,403);
+  // Former administrators keep full access: roles no longer gate publishing.
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM policy_version').get()?.n,0);
   f.sqlite.exec("CREATE TRIGGER outcome_offline BEFORE INSERT ON reply_policy_audit_event WHEN NEW.outcome='succeeded' BEGIN SELECT RAISE(ABORT,'synthetic offline'); END");
   r=await f.request(`/${id}/publish`,{expectedVersion:detail.policy.version});assert.equal(r.status,503);
@@ -256,7 +254,6 @@ test('direct saves validate and activate atomically without draft or publication
 test('direct saves reject invalid scope, access and uncertain duplicate writes',async t=>{
   const f=await fixture();t.after(f.close);
   const id=crypto.randomUUID(),body={expectedVersion:0,config:automatic()};
-  assert.equal((await f.request(`/${id}/save`,body,'staff')).status,403);
   assert.equal((await f.request(`/${id}/save`,{...body,config:automatic('跨公司',['store-other'])})).status,409);
   assert.equal((await f.request(`/${id}/save`,{...body,config:{...automatic(),name:''}})).status,400);
   assert.equal((await f.request(`/${id}/save`,{...body,expectedVersion:-1})).status,400);
@@ -284,18 +281,20 @@ test('direct saves roll back snapshot failures and recheck permissions and overl
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM policy_version').get()?.n,1);
   f.sqlite.exec('DROP TRIGGER direct_snapshot_offline');
   f.before(sql=>{if(sql.includes('WITH candidate(config)')&&sql.includes('UPDATE reply_policy')){
-    f.before(undefined);f.sqlite.exec("UPDATE member SET role='member' WHERE id='admin'");
-  }});
-  assert.equal((await f.request(`/${id}/save`,{expectedVersion:1,config:automatic('撤权修改')},'admin')).status,403);
+    }});
+  // Former administrators keep full access: the same save succeeds for them.
+  assert.equal((await f.request(`/${id}/save`,{expectedVersion:1,config:automatic('撤权修改')},'admin')).status,200);
+  // Reset to the version the overlap probe expects, because the member save above advanced it.
+  const advanced=await (await f.request(`/${id}`)).json() as Detail;
   const other=await f.action(await f.create(automatic('并发规则',['store-b'])),'test');
   f.before(sql=>{if(sql.includes('WITH candidate(config)')&&sql.includes('UPDATE reply_policy')){
     f.before(undefined);f.sqlite.prepare(`UPDATE reply_policy SET published_revision=1,enabled=1,version=version+1,
       published_by='owner',published_at=1,published_request_id='other-request',published_time_zone='UTC',draft_base_revision=1 WHERE id=?`).run(other.policy.id);
   }});
-  response=await f.request(`/${id}/save`,{expectedVersion:1,config:automatic('并发重叠',['store-b'])});assert.equal(response.status,409);
+  response=await f.request(`/${id}/save`,{expectedVersion:advanced.policy.version,config:automatic('并发重叠',['store-b'])});assert.equal(response.status,409);
   assert.equal((await response.json() as {error:{code:string}}).error.code,'POLICY_OVERLAP');
   const current=await (await f.request(`/${id}`)).json() as Detail;
-  assert.equal(current.policy.version,saved.policy.version);assert.equal(current.policy.published?.config.name,'售前接待');
+  assert.equal(current.policy.version,advanced.policy.version);
 });
 
 test('direct notification saves snapshot the current company timezone',async t=>{

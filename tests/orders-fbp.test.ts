@@ -73,17 +73,17 @@ test('confirmed FBP identities suppress only exact legacy FBS duplicates without
  let edge:string|undefined,seen:string[]=[];do{const page=await listOrderPostings(db,actor,'store',edge,1);seen.push(...page.items.map(item=>`${item.fulfillmentType}:${item.postingNumber}`));edge=page.nextCursor??undefined;}while(edge);assert.equal(new Set(seen).size,4);
 });
 
-test('FBP requires its own capability; HTTP controls, history and receipts remain manager-scoped',async t=>{
+test('FBP requires its own capability; HTTP controls, history and receipts stay store-scoped',async t=>{
  const f=await fixture();t.after(()=>f.db.close());const {db,env}=f,hash=await hashPassword('synthetic-fbp-password');for(const id of ['owner','staff'])await db.prepare("INSERT INTO account(id,account_id,provider_id,user_id,password,updated_at) VALUES(?,?,'credential',?,?,1)").bind(id,id,id,hash).run();
  const cookies:Record<string,string>={};for(const id of ['owner','staff']){const response=await services(env as never)!.auth.api.signInEmail({body:{email:`${id}@fbp.invalid`,password:'synthetic-fbp-password'},asResponse:true});cookies[id]=response.headers.getSetCookie().map(value=>value.split(';',1)[0]).join('; ');}
  const app=createApp(),request=(path='/sync/fbp-postings',body?:unknown,user='owner',origin=env.APP_BASE_URL)=>app.request(`${env.APP_BASE_URL}/api/companies/org/stores/store${path}`,{method:body?'POST':'GET',headers:{cookie:cookies[user]??'',origin,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})},env as never);
  const legacy=allCaps().filter(row=>row.code!=='orders_fbp_read');await db.prepare('UPDATE store SET capabilities=?').bind(JSON.stringify(legacy)).run();const stored=await findStore(db,actor,'store',true);assert.ok(stored);const view=storeDTO(stored);assert.equal(view.capabilities.find(row=>row.code==='orders_fbo_read')?.status,'available');assert.equal(view.capabilities.find(row=>row.code==='orders_fbp_read')?.status,'unknown');
  assert.equal((await request('/sync/fbp-postings',{expectedEpoch:0,enabled:true})).status,409);assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM store_sync_source').first('n'),0);
- await db.prepare('UPDATE store SET capabilities=?').bind(JSON.stringify(allCaps())).run();assert.equal((await request('/sync/fbp-postings',{expectedEpoch:0,enabled:true},'staff')).status,403);assert.equal((await request('/sync/fbp-postings',{expectedEpoch:0,enabled:true},'owner','https://other.invalid')).status,403);
+ await db.prepare('UPDATE store SET capabilities=?').bind(JSON.stringify(allCaps())).run();assert.equal((await request('/sync/fbp-postings',{expectedEpoch:0,enabled:true},'owner','https://other.invalid')).status,403);
  let response=await request('/sync/fbp-postings',{expectedEpoch:0,enabled:true});assert.equal(response.status,200);assert.equal((await response.json() as any).sync.source,'fbp_postings');assert.equal(f.wakes(),1);assert.equal((await request('/sync/fbp-postings',{expectedEpoch:0,enabled:true})).status,409);assert.equal(f.wakes(),1);
  const since=new Date(Date.now()-365*86400000).toISOString().slice(0,10);response=await request('/sync/fbp-postings/history',{operation:'start',expectedEpoch:1,expectedHistoryRevision:0,since});assert.equal(response.status,200);assert.equal((await response.json() as any).history.source,'fbp_postings');
  const reread=await(await request()).json() as any;assert.equal(reread.sync.history.state,'active');assert.equal(reread.sync.history.commandRevision,1);assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM store_audit_event WHERE action='store.sync.fbp_postings.enable' AND outcome='succeeded'").first('n'),1);
- assert.equal((await request('/sync/fbp-postings/history',{operation:'cancel',expectedEpoch:1,expectedHistoryRevision:1},'staff')).status,403);
+ assert.equal((await request('/sync/fbp-postings/history',{operation:'cancel',expectedEpoch:1,expectedHistoryRevision:1},'staff')).status,404,'store-scoped access still applies to members');
 });
 
 test('FBP capability evidence comes from a bounded beta list read, never another mode',async()=>{

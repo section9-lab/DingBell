@@ -122,7 +122,6 @@ export function CompanySettingsPage({ identity, company }: { identity: Identity;
                   </Field>
                 </FieldGroup>
               </form>
-              {!data.canManage && <p className="text-sm text-muted-foreground">仅公司所有者和管理员可以修改。</p>}
               {(review || conflict) && <Alert><AlertTitle>{error instanceof ApiError && error.code === 'OPERATION_UNCONFIRMED' ? '保存结果尚未确认' : '保存前请核对最新设置'}</AlertTitle><AlertDescription><p>{error instanceof ApiError && error.code === 'SETTINGS_CHANGED' ? '设置已被其他人修改，你的选择已保留。' : '你的选择已保留。请先读取当前设置，核对后再决定是否继续。'}</p>{reread && data.canManage && <Button variant="outline" disabled={query.isFetching || query.isError} onClick={() => { setDraft({ timeZone: selection!.timeZone, version: data.version }); setReview(false); setReread(false); setError(undefined); }}>基于最新版本继续编辑</Button>}</AlertDescription></Alert>}
               {error != null && !(error instanceof ApiError && ['SETTINGS_CHANGED','OPERATION_UNCONFIRMED'].includes(error.code)) && <ErrorNotice error={error} />}
               {query.isError && <ErrorNotice error={query.error} />}

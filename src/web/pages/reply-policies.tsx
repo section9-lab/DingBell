@@ -5,7 +5,6 @@ import { useSearchParams } from 'react-router';
 import { useCompanySettings } from '../components/company-settings-provider';
 import { ErrorNotice } from '../components/identity-shared';
 import { ReplyPolicyEditor } from '../components/reply-policy-editor';
-import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import {
@@ -116,14 +115,7 @@ export function ReplyPoliciesPage({
           </Button>
         )}
       </div>
-      {!management ? (
-        <Alert>
-          <AlertTitle>需要管理员权限</AlertTitle>
-          <AlertDescription>
-            当前账号可以处理被授权的消费者会话。回复策略由公司所有者或管理员配置和发布。
-          </AlertDescription>
-        </Alert>
-      ) : (
+      {(
         <>
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">

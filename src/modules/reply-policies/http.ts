@@ -14,13 +14,12 @@ const expected={expectedVersion:policyVersionSchema};
 const schemas={draft:v.strictObject({...expected,config:replyPolicyConfigSchema}),test:v.strictObject(expected),
   publish:v.strictObject(expected),pause:v.strictObject(expected),restore:v.strictObject({...expected,revision:policyVersionSchema})};
 const unavailable=(c:Context<ApplicationEnv>)=>apiError(c,'NOT_FOUND','The reply policy is not available.',404);
-const forbidden=(c:Context<ApplicationEnv>)=>apiError(c,'FORBIDDEN','Only company owners and administrators can configure reply policies.',403);
 const conflict=(c:Context<ApplicationEnv>)=>apiError(c,'POLICY_CHANGED','Read and review the latest policy before retrying.',409);
 const unconfirmed=(c:Context<ApplicationEnv>)=>apiError(c,'OPERATION_UNCONFIRMED','The policy may have changed. Read its latest version before retrying.',503);
 const actorFor=(c:Context<ApplicationEnv>):PolicyActor=>({orgId:c.req.param('companyId')!,actorUserId:c.get('identitySession').user.id,sessionId:c.get('identitySession').session.id});
 async function authorize(c:Context<ApplicationEnv>,actor:PolicyActor) {
   const settings=await readCompanySettings(c.env.DB!,actor);
-  return !settings?unavailable(c):!['owner','admin'].includes(settings.role)?forbidden(c):null;
+  return !settings?unavailable(c):null;
 }
 function record(c:Context<ApplicationEnv>,actor:PolicyActor,id:string,action:string,version:number) {
   return async(outcome:AuditOutcome)=>{await c.env.DB!.prepare(`INSERT INTO reply_policy_audit_event

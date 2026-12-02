@@ -5,7 +5,7 @@ import { changeInvitation, createInvitation } from './onboarding-api.ts';
 
 test('an HTTP 200 without an invitation and mail receipt never reports successful delivery', async t => {
   t.mock.method(globalThis, 'fetch', async () => new Response('not-json', { status: 200 }));
-  await assert.rejects(createInvitation('company', 'test@example.invalid', 'member'), { code: 'OPERATION_UNCONFIRMED' });
+  await assert.rejects(createInvitation('company', 'test@example.invalid'), { code: 'OPERATION_UNCONFIRMED' });
   await assert.rejects(changeInvitation('company', 'invitation', 'resend'), { code: 'OPERATION_UNCONFIRMED' });
 });
 

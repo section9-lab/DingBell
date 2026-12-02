@@ -19,7 +19,6 @@ export function registerOrderHistoryRoutes(app:Hono<ApplicationEnv>){
    const missing=()=>apiError(c,'NOT_FOUND','The company or store is not available.',404);
    if(new URL(c.req.url).search)return apiError(c,'INVALID_REQUEST','Unexpected query parameters.',400);
    const company=await companyFor(c,actor.orgId,actor.actorUserId);if(!company)return missing();
-   if(!['owner','admin'].includes(company.role))return apiError(c,'FORBIDDEN','Only company managers may request order history.',403);
    const store=await findStore(db,actor,storeId,true);if(!store)return missing();
    const parsed=v.safeParse(orderHistoryCommandSchema,await c.req.json().catch(()=>null));if(!parsed.success)return apiError(c,'INVALID_REQUEST','Provide the displayed epoch, history revision and UTC start date.',400);
    const command=parsed.output,current=await getSyncSource(db,actor,storeId,source);if(!current)return missing();

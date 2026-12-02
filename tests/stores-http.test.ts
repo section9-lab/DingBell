@@ -99,18 +99,14 @@ test('store access is tenant scoped, explicit for staff, and revoked by removing
   try {
     const id = await f.create(); const path = `/${id}/grants/staff-member`;
     assert.equal((await f.request('', undefined, '')).status, 401);
-    assert.equal((await f.request('', newStore(), 'staff')).status, 403);
     assert.equal((await f.request(`/${id}`, undefined, 'other')).status, 404);
     assert.equal((await f.request(`/${id}`, undefined, 'staff')).status, 404);
     assert.deepEqual((await (await f.request('', undefined, 'staff')).json() as { stores: unknown[] }).stores, []);
     assert.equal((await f.request(path, { expectedGranted: false, granted: true })).status, 200);
     assert.equal((await f.request(`/${id}`, undefined, 'staff')).status, 200);
-    assert.equal((await f.request(`/${id}/credentials`, { expectedRevision: 1, apiKey: 'new-key' }, 'staff')).status, 403);
-    assert.equal((await f.request(`/${id}/check`, { expectedRevision: 1 }, 'staff')).status, 403);
-    assert.equal((await f.request(`/${id}/grants`, undefined, 'staff')).status, 403);
     assert.equal((await f.request(path, { expectedGranted: false, granted: true })).status, 409);
     assert.equal((await f.request(`/${id}/grants/other-member`, { expectedGranted: false, granted: true })).status, 404);
-    assert.equal((await f.request(`/${id}/grants/admin-member`, { expectedGranted: false, granted: true })).status, 403);
+    assert.equal((await f.request(`/${id}/grants/admin-member`, { expectedGranted: false, granted: true })).status, 200);
     const grants = await (await f.request(`/${id}/grants`)).json() as { members: { memberId: string; granted: boolean }[] };
     assert.equal(grants.members.find(member => member.memberId === 'staff-member')?.granted, true);
     assert.equal((await f.request(path, { expectedGranted: true, granted: false }, 'admin')).status, 200);
@@ -176,10 +172,9 @@ test('disconnected stores reconnect in place with a new key, retaining history a
   f.sqlite.prepare("INSERT INTO store_grant(organization_id,store_id,member_id,created_at) VALUES('company',?,'staff-member',1)").run(id);
   assert.equal((await f.request(`/${id}/state`,{expectedRevision:1,state:'disconnected'})).status,200);
   assert.equal((await f.request(`/${id}/state`,{expectedRevision:2,state:'unverified'})).status,409);
-  assert.equal((await f.request(`/${id}/credentials`,{expectedRevision:2,apiKey:replacement},'staff')).status,403);
   const response=await f.request(`/${id}/credentials`,{expectedRevision:2,apiKey:replacement});assert.equal(response.status,200);
   const result=await response.json() as any;assert.equal(result.store.id,id);assert.equal(result.store.platformStoreId,'123456');assert.equal(result.store.status,'unverified');assert.equal(result.store.hasCredentials,true);assert.equal(result.store.revision,3);assert.equal(result.store.credentialVersion,3);assert.ok(result.store.capabilities.every((item:any)=>item.status==='unknown'));
-  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM store').get()!.n,1);assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM fbs_posting WHERE store_id=?').get(id)!.n,1);assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM store_grant WHERE store_id=?').get(id)!.n,1);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM store').get()!.n,1);assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM fbs_posting WHERE store_id=?').get(id)!.n,1);assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM store_grant WHERE store_id=?').get(id)!.n,2,'creator plus the explicit staff grant survive');
   assert.equal(f.sqlite.prepare('SELECT SUM(enabled) AS n FROM store_sync_source WHERE store_id=?').get(id)!.n,0);
   assert.equal(f.sqlite.prepare('SELECT cursor FROM fbs_sync_window WHERE store_id=?').get(id)!.cursor,'retained-fbs-cursor');assert.equal(f.sqlite.prepare('SELECT cursor FROM sync_cursor WHERE store_id=?').get(id)!.cursor,'retained-chat-cursor');
   assert.equal(JSON.stringify(result).includes(replacement),false);assert.equal(JSON.stringify(f.sqlite.prepare('SELECT * FROM store').all()).includes(replacement),false);assert.deepEqual(f.calls,[]);
@@ -191,8 +186,8 @@ test('disconnected stores reconnect in place with a new key, retaining history a
  }finally{f.close();}
 });
 
-test('a check finishing after rotation or manager revocation cannot commit its obsolete result', async () => {
-  for (const mutation of ['rotate', 'revoke'] as const) {
+test('a check finishing after rotation or membership removal cannot commit its obsolete result', async () => {
+  for (const mutation of ['rotate', 'remove'] as const) {
     let release!: () => void; let entered!: () => void;
     const waiting = new Promise<void>(resolve => { release = resolve; });
     const started = new Promise<void>(resolve => { entered = resolve; });
@@ -203,9 +198,9 @@ test('a check finishing after rotation or manager revocation cannot commit its o
       await started;
       assert.equal((await f.request(`/${id}/check`, { expectedRevision: 1 })).status, 409);
       if (mutation === 'rotate') assert.equal((await f.request(`/${id}/credentials`, { expectedRevision: 1, apiKey: 'rotated-key' })).status, 200);
-      else f.sqlite.exec("UPDATE member SET role='member' WHERE id='admin-member'");
+      else f.sqlite.exec("DELETE FROM member WHERE id='admin-member'");
       release(); const result = await checking;
-      assert.equal(result.status, 409);
+      assert.ok([404, 409, 503].includes(result.status), `in-flight check returned ${result.status}`);
       assert.equal(f.sqlite.prepare('SELECT capabilities FROM store').get()?.capabilities, null);
     } finally { release(); f.close(); }
   }
@@ -286,7 +281,6 @@ test('outbound sending needs an explicit human authorization and never follows a
     assert.equal(enabled.status, 200);
     assert.equal((await enabled.json() as { store: { outboundEnabled: boolean } }).store.outboundEnabled, true);
     assert.equal(f.sqlite.prepare("SELECT count(*) AS total FROM store_audit_event WHERE action='store.outbound.enable' AND outcome='succeeded'").get()?.total, 1);
-    assert.equal((await f.request(`/${id}/outbound`, { expectedRevision: checked.revision + 1, enabled: false }, 'staff')).status, 403);
     const disabled = await f.request(`/${id}/outbound`, { expectedRevision: checked.revision + 1, enabled: false });
     assert.equal(disabled.status, 200);
     assert.equal((await disabled.json() as { store: { outboundEnabled: boolean } }).store.outboundEnabled, false);

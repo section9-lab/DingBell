@@ -1,4 +1,4 @@
-import { sqlManagesCompany, NOW_MS } from '../../platform/database/sql.ts';
+import { sqlMemberAccess, NOW_MS } from '../../platform/database/sql.ts';
 import type { SettingsActor } from '../company-settings/storage.ts';
 import type { ModelExecution,CompanyModelTestFailure } from '../../shared/company-model.ts';
 import type { ModelSecret } from './security.ts';
@@ -13,7 +13,7 @@ export function readCompanyModel(db:D1Database,companyId:string,revision?:number
     .bind(companyId,...(revision===undefined?[]:[revision])).first<ModelRecord>();
 }
 export const modelManagerAccess=`EXISTS(SELECT 1 FROM member a JOIN user u ON u.id=a.user_id JOIN session s ON s.user_id=u.id
-  WHERE a.organization_id=? AND a.user_id=? AND s.id=? AND s.expires_at>${NOW_MS} AND u.email_verified=1 AND ${sqlManagesCompany('a.role')})`;
+  WHERE a.organization_id=? AND a.user_id=? AND s.id=? AND s.expires_at>${NOW_MS} AND u.email_verified=1 AND ${sqlMemberAccess('a.role')})`;
 const actorValues=(a:SettingsActor)=>[a.orgId,a.actorUserId,a.sessionId];
 export function insertCompanyModel(db:D1Database,actor:SettingsActor,expectedVersion:number,provider:string,api:string,baseUrl:string,model:string,secret:ModelSecret,execution:ModelExecution|null,authType:ModelAuthType='api_key'){
   return db.prepare(`INSERT INTO company_ai_model_revision(organization_id,revision,provider,api,auth_type,base_url,model,key_version,nonce,ciphertext,execution,created_at)

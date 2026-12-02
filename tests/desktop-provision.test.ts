@@ -70,7 +70,7 @@ test('the first desktop owner is provisioned with a verified account and one wor
     const member = database.prepare('SELECT organization_id AS organizationId,user_id AS userId,role FROM member').get() as { organizationId: string; userId: string; role: string };
     assert.equal(member.organizationId, owner.organizationId);
     assert.equal(member.userId, owner.userId);
-    assert.equal(member.role, 'owner');
+    assert.equal(member.role, 'member');
     const password = (database.prepare("SELECT password FROM account WHERE provider_id='credential'").get() as { password: string }).password;
     assert.equal(await verifyPassword({ hash: password, password: 'DingBell-local-2026!' }), true);
     assert.equal(await verifyPassword({ hash: password, password: 'wrong-password' }), false);

@@ -59,15 +59,14 @@ test('file validation rejects spoofed MIME, binary data, invalid UTF-8, unsuppor
 });
 test('file imports isolate tenants and scopes, reject staff and recheck the role at the write boundary',async t=>{
   const f=await knowledgeFixture();t.after(f.close);const p=await preview(f);
-  assert.equal((await f.upload('/file-preview',upload(),'staff')).status,403);
   assert.equal((await f.upload('/file-preview',upload(),'other')).status,404);
   assert.equal((await f.upload('/file-preview',upload(),'',undefined)).status,401);
   assert.equal((await f.upload('/file-preview',upload(),'owner','company','https://foreign.invalid')).status,403);
   assert.equal((await f.upload('/file-preview',upload(undefined,undefined,undefined,{scope:{...scope,storeId:'store-other'}}))).status,404);
   const other=await f.upload('/file-preview',upload(),'other','other');assert.notEqual((await other.json() as any).entries[0].documentId,p.entries[0].documentId);
-  f.before(sql=>{if(sql.startsWith('INSERT INTO knowledge_document'))f.sqlite.prepare("UPDATE member SET role='member' WHERE id='admin'").run();});
-  assert.equal((await f.upload('/file-import',upload(undefined,undefined,undefined,{manifestHash:p.manifestHash}),'admin')).status,403);
-  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM knowledge_document').get()?.n,0);
+  // Roles no longer gate imports: the former administrator's batch is accepted.
+  assert.equal((await f.upload('/file-import',upload(undefined,undefined,undefined,{manifestHash:p.manifestHash}),'admin')).status,200);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM knowledge_document').get()?.n,p.entries.length);
 });
 test('partially acknowledged file batches can be reconciled and resumed without duplicating saved rows',async t=>{
   const f=await knowledgeFixture();t.after(f.close);const csv='title,content\na,first row\nb,second row';const p=await preview(f,csv,'data.csv','text/csv');

@@ -1,4 +1,4 @@
-import { NOW_MS, sqlHasRole, sqlManagesCompany } from '../../platform/database/sql.ts';
+import { NOW_MS, sqlHasRole, sqlMemberAccess } from '../../platform/database/sql.ts';
 import type { CredentialEnvelope } from './credentials.ts';
 import type { StoreCapability } from './ozon.ts';
 
@@ -24,14 +24,18 @@ const nowSQL = NOW_MS;
 // All final writes include current authorization. A preflight membership lookup
 // cannot protect a request that lost its session or permission while awaiting I/O.
 export function storeAccess(organization: string, manage = true) {
+  // Store configuration is open to every member. Conversation visibility still uses
+  // explicit grants; rows created before roles were removed keep their implicit
+  // all-store access through the legacy owner/admin bypass.
+  const permission = manage
+    ? sqlMemberAccess('actor.role')
+    : `(${sqlHasRole('actor.role','owner')} OR ${sqlHasRole('actor.role','admin')} OR EXISTS (SELECT 1 FROM store_grant AS permission WHERE permission.organization_id = store.organization_id AND permission.store_id = store.id AND permission.member_id = actor.id))`;
   return `EXISTS (SELECT 1 FROM member AS actor
     JOIN user AS caller ON caller.id = actor.user_id
     JOIN session AS login ON login.user_id = actor.user_id
     WHERE actor.organization_id = ${organization} AND actor.user_id = ? AND login.id = ?
       AND login.expires_at > ${nowSQL} AND caller.email_verified = 1
-      AND (${sqlManagesCompany('actor.role')}${manage ? '' : ` OR (${sqlHasRole('actor.role','member')} AND EXISTS (
-        SELECT 1 FROM store_grant AS permission WHERE permission.organization_id = store.organization_id
-          AND permission.store_id = store.id AND permission.member_id = actor.id))`}))`;
+      AND (${permission}))`;
 }
 function actorParameters(actor: StoreActor) { return [actor.actorUserId, actor.sessionId]; }
 
@@ -53,6 +57,15 @@ export function insertStore(db: D1Database, actor: StoreActor, input: { id: stri
     WHERE ${storeAccess('?')} ON CONFLICT DO NOTHING RETURNING ${storeColumns}`)
     .bind(input.id, actor.orgId, input.name, input.clientId, envelope.keyVersion, envelope.nonce, envelope.ciphertext,
       actor.orgId, ...actorParameters(actor)).first<StoreRecord>();
+}
+
+/** Creating a store grants it to its creator; other members receive explicit grants. */
+export function grantStoreToCreator(db: D1Database, actor: StoreActor, storeId: string) {
+  return db.prepare(`INSERT OR IGNORE INTO store_grant (organization_id,store_id,member_id,created_at)
+    SELECT ?,?,member.id,${nowSQL} FROM member
+    WHERE member.organization_id=? AND member.user_id=? AND EXISTS (
+      SELECT 1 FROM store WHERE store.id=? AND store.organization_id=?)`)
+    .bind(actor.orgId, storeId, actor.orgId, actor.actorUserId, storeId, actor.orgId).run();
 }
 
 export function rotateStoreCredentials(db: D1Database, actor: StoreActor, id: string, revision: number, envelope: CredentialEnvelope) {
@@ -124,13 +137,13 @@ export function changeStoreGrant(db: D1Database, actor: StoreActor, input: { sto
   if (input.granted) {
     return db.prepare(`INSERT INTO store_grant (organization_id,store_id,member_id,created_at)
       SELECT store.organization_id,store.id,target.id,${nowSQL} FROM store
-      JOIN member AS target ON target.organization_id=store.organization_id AND target.id=? AND ${sqlHasRole('target.role','member')}
+      JOIN member AS target ON target.organization_id=store.organization_id AND target.id=? AND ${sqlMemberAccess('target.role')}
       WHERE store.id=? AND store.organization_id=? AND ${storeAccess('store.organization_id')}
       ON CONFLICT DO NOTHING RETURNING member_id AS memberId,1 AS granted`)
       .bind(input.memberId, input.storeId, actor.orgId, ...actorParameters(actor)).first<{ memberId: string; granted: number }>();
   }
   return db.prepare(`DELETE FROM store_grant WHERE store_id=? AND organization_id=? AND member_id=?
-    AND EXISTS (SELECT 1 FROM member AS target WHERE target.id=store_grant.member_id AND target.organization_id=store_grant.organization_id AND ${sqlHasRole('target.role','member')})
+    AND EXISTS (SELECT 1 FROM member AS target WHERE target.id=store_grant.member_id AND target.organization_id=store_grant.organization_id AND ${sqlMemberAccess('target.role')})
     AND ${storeAccess('store_grant.organization_id')} RETURNING member_id AS memberId,0 AS granted`)
     .bind(input.storeId, actor.orgId, input.memberId, ...actorParameters(actor)).first<{ memberId: string; granted: number }>();
 }

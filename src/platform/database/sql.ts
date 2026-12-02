@@ -1,4 +1,4 @@
-import { MANAGER_ROLES } from '../../shared/roles.ts';
+
 
 /**
  * SQLite expression for "now" as integer milliseconds with sub-second precision.
@@ -26,7 +26,10 @@ export function sqlHasRole(column: string, role: string): string {
   return `instr(',' || ${column} || ',', ',${role},') > 0`;
 }
 
-/** SQL predicate that is true for owners and administrators. */
-export function sqlManagesCompany(column: string): string {
-  return `(${MANAGER_ROLES.map((role) => sqlHasRole(column, role)).join(' OR ')})`;
+/**
+ * SQL predicate that is true for any company member. Roles are legacy: this
+ * release has no privileged role, but older rows may still hold owner/admin.
+ */
+export function sqlMemberAccess(column: string): string {
+  return `(${['member', 'owner', 'admin'].map((role) => sqlHasRole(column, role)).join(' OR ')})`;
 }

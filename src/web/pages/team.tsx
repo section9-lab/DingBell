@@ -1,20 +1,19 @@
 import { LoadingState } from '../components/query-state';
-import { canManageCompany, isOwner } from '../lib/roles';
+import { canManageCompany } from '../lib/roles';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
-import { ChevronDown, Mail, RotateCw, Search, Trash2, X } from 'lucide-react';
+import { Mail, RotateCw, Search, Trash2, X } from 'lucide-react';
 import type { Company } from '../lib/api';
 import { changeInvitation, createInvitation, readTeam } from '../lib/onboarding-api';
 import { emailRules } from '../components/account-field';
 import { MemberAction, type SelectedMember } from '../components/member-action';
-import { ErrorNotice, roleLabel } from '../components/identity-shared';
+import { ErrorNotice } from '../components/identity-shared';
 import { UserAvatar } from '../components/user-avatar';
 import { defaultAvatarSeed } from '../lib/avatar';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { Input } from '../components/ui/input';
-import { NativeSelect, NativeSelectOption } from '../components/ui/native-select';
 import { Spinner } from '../components/ui/spinner';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
@@ -31,9 +30,9 @@ export function TeamPage({ company, emailConfigured, userId, refresh }: {
   company: Company; emailConfigured: boolean; userId: string; refresh: (notice?: unknown) => Promise<void>;
 }) {
   const { date, timeZone } = useCompanySettings();
+  // Every member manages the team; roles are gone, so any verified member can invite.
   const allowed = canManageCompany(company.role);
-  const owner = isOwner(company.role);
-  const [selection, setSelection] = useState<{ member: SelectedMember; action: 'role' | 'remove' } | null>(null);
+  const [selection, setSelection] = useState<SelectedMember | null>(null);
   const [offsets, setOffsets] = useState({ members: 0, invitations: 0 });
   const [tab, setTab] = useState<'invite' | 'records'>('invite');
   const [memberQuery, setMemberQuery] = useState('');
@@ -43,7 +42,7 @@ export function TeamPage({ company, emailConfigured, userId, refresh }: {
   const [error, setError] = useState<unknown>();
   const [message, setMessage] = useState('');
   const busy = useRef(false);
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<{ email: string; role: 'member' | 'admin' }>({ defaultValues: { role: 'member' } });
+  const { register, handleSubmit, reset, formState: { errors } } = useForm<{ email: string }>();
   async function change(operation: () => Promise<unknown>, success: string) {
     if (busy.current) return false;
     busy.current = true;
@@ -59,7 +58,7 @@ export function TeamPage({ company, emailConfigured, userId, refresh }: {
       setPending(false);
     }
   }
-  if (!allowed) return <div className="flex flex-col gap-3"><h1 className="page-title">团队成员</h1><p className="text-sm text-muted-foreground">只有公司所有者和管理员可以管理团队成员与邀请。</p></div>;
+  if (!allowed) return <div className="flex flex-col gap-3"><h1 className="page-title">团队成员</h1><p className="text-sm text-muted-foreground">加入公司后即可管理团队成员与邀请。</p></div>;
   if (team.isPending) return <LoadingState>正在读取团队…</LoadingState>;
   if (team.isError || !team.data) return <div className="flex flex-col gap-4"><ErrorNotice error={team.error} /><Button variant="outline" onClick={() => void team.refetch()}>重新读取团队</Button></div>;
   const query = memberQuery.trim().toLowerCase();
@@ -68,7 +67,7 @@ export function TeamPage({ company, emailConfigured, userId, refresh }: {
     : team.data.members;
   return (
     <>
-      {selection && <MemberAction companyId={company.id} {...selection} owner={owner} self={selection.member.userId === userId}
+      {selection && <MemberAction companyId={company.id} member={selection} self={selection.userId === userId}
         close={() => setSelection(null)} refresh={refresh} />}
       <div className="flex flex-col gap-2">
         <h1 className="text-[30px] leading-tight font-semibold tracking-[-0.02em]">团队成员</h1>
@@ -93,8 +92,8 @@ export function TeamPage({ company, emailConfigured, userId, refresh }: {
                   </p>
                 </div>
                 <form noValidate aria-busy={pending} className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-start"
-                  onSubmit={handleSubmit(async ({ email, role }) => {
-                    if (await change(() => createInvitation(company.id, email.trim(), role), '邀请已提交邮件服务；对方确认后会显示在成员列表中。')) setTab('records');
+                  onSubmit={handleSubmit(async ({ email }) => {
+                    if (await change(() => createInvitation(company.id, email.trim()), '邀请已提交邮件服务；对方确认后会显示在成员列表中。')) setTab('records');
                   })}>
                   <div className="min-w-0 flex-1">
                     <Input id="invite-email" type="email" autoComplete="email" aria-label="成员邮箱" placeholder="name@example.com"
@@ -102,10 +101,6 @@ export function TeamPage({ company, emailConfigured, userId, refresh }: {
                       aria-describedby={errors.email ? 'invite-email-error' : undefined} {...register('email', emailRules)} />
                     {errors.email && <p id="invite-email-error" className="mt-1.5 text-xs text-destructive">{errors.email.message}</p>}
                   </div>
-                  <NativeSelect id="invite-role" aria-label="公司角色" className="w-full sm:w-[7.5rem]" disabled={pending || !emailConfigured} {...register('role')}>
-                    <NativeSelectOption value="member">成员</NativeSelectOption>
-                    <NativeSelectOption value="admin">管理员</NativeSelectOption>
-                  </NativeSelect>
                   <Button type="submit" className="h-11 rounded-xl px-5" disabled={pending || !emailConfigured}>{pending && <Spinner aria-hidden="true" />}发送邀请</Button>
                 </form>
               </div>
@@ -121,12 +116,11 @@ export function TeamPage({ company, emailConfigured, userId, refresh }: {
           <TabsContent value="records">
             <div className="surface-card overflow-hidden rounded-3xl">
               {team.data.invitations.length ? <Table className="table-fixed md:table-auto">
-                <TableHeader className="sr-only"><TableRow><TableHead>邮箱</TableHead><TableHead>角色</TableHead><TableHead>状态</TableHead><TableHead>有效期至</TableHead><TableHead>操作</TableHead></TableRow></TableHeader>
+                <TableHeader className="sr-only"><TableRow><TableHead>邮箱</TableHead><TableHead>状态</TableHead><TableHead>有效期至</TableHead><TableHead>操作</TableHead></TableRow></TableHeader>
                 <TableBody>{team.data.invitations.map(invitation => {
                   const status = invitation.status === 'pending' && Date.parse(invitation.expiresAt) <= Date.now() ? 'expired' : invitation.status;
                   return <TableRow key={invitation.id} className="border-border/60">
                     <TableCell className="w-full truncate font-medium" title={invitation.email}>{invitation.email}</TableCell>
-                    <TableCell className="hidden text-muted-foreground sm:table-cell">{roleLabel(invitation.role)}</TableCell>
                     <TableCell className="w-[4.75rem] sm:w-auto"><Badge variant={status === 'pending' ? 'secondary' : 'outline'} className="rounded-full px-2.5">{statusLabel[status] ?? status}</Badge></TableCell>
                     <TableCell className="hidden whitespace-nowrap text-xs text-muted-foreground md:table-cell">{date(invitation.expiresAt)}</TableCell>
                     <TableCell className="w-[5rem] text-right whitespace-nowrap sm:w-auto">{status === 'pending' && <div className="flex justify-end gap-1">
@@ -147,7 +141,7 @@ export function TeamPage({ company, emailConfigured, userId, refresh }: {
                 </div>
               </div>}
             </div>
-            <p className="mt-3 text-xs leading-6 text-muted-foreground">时间按公司时区 {timeZone} 显示。所有者权限变更需要确认当前密码；公司必须保留至少一名所有者。</p>
+            <p className="mt-3 text-xs leading-6 text-muted-foreground">时间按公司时区 {timeZone} 显示。受邀邮箱验证并确认后即可加入，所有成员权限相同。</p>
           </TabsContent>
         </Tabs>
       </section>
@@ -165,11 +159,9 @@ export function TeamPage({ company, emailConfigured, userId, refresh }: {
             </div>
           </div>
           <Table>
-            <TableHeader className="sr-only"><TableRow><TableHead>姓名</TableHead><TableHead>邮箱</TableHead><TableHead>角色</TableHead><TableHead>操作</TableHead></TableRow></TableHeader>
+            <TableHeader className="sr-only"><TableRow><TableHead>姓名</TableHead><TableHead>邮箱</TableHead><TableHead>操作</TableHead></TableRow></TableHeader>
             <TableBody>
               {visibleMembers.map(member => {
-                const role = member.role;
-                const editable = (role === 'member' || role === 'admin' || role === 'owner') && (owner || role !== 'owner');
                 return <TableRow key={member.id} className="border-border/60">
                   <TableCell className="w-full max-w-0 py-3.5 md:w-auto md:max-w-none md:whitespace-nowrap">
                     <div className="flex min-w-0 items-center gap-3">
@@ -181,21 +173,15 @@ export function TeamPage({ company, emailConfigured, userId, refresh }: {
                     </div>
                   </TableCell>
                   <TableCell className="hidden text-muted-foreground md:table-cell md:w-full">{member.email}</TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {editable ? <Button size="sm" variant="outline" className="h-8 gap-1.5 rounded-full pr-2 pl-3 text-xs" disabled={pending}
-                      aria-label={`修改 ${member.name} 的角色`} onClick={() => setSelection({ member: { ...member, role }, action: 'role' })}>
-                      {roleLabel(role)}<ChevronDown aria-hidden="true" className="size-3.5 text-[var(--text-3)]" />
-                    </Button> : <Badge variant="outline" className="h-8 rounded-full px-3 text-xs font-normal">{roleLabel(role)}</Badge>}
-                  </TableCell>
                   <TableCell className="w-10 text-right whitespace-nowrap">
-                    {editable ? <Button size="icon-sm" variant="ghost" className="rounded-full text-[var(--text-3)] hover:bg-destructive/10 hover:text-destructive" disabled={pending}
-                      aria-label={`移除 ${member.name}`} onClick={() => setSelection({ member: { ...member, role }, action: 'remove' })}>
+                    {member.userId !== userId ? <Button size="icon-sm" variant="ghost" className="rounded-full text-[var(--text-3)] hover:bg-destructive/10 hover:text-destructive" disabled={pending}
+                      aria-label={`移除 ${member.name}`} onClick={() => setSelection({ ...member, role: member.role as SelectedMember['role'] })}>
                       <Trash2 aria-hidden="true" className="size-4" />
-                    </Button> : <span className="text-xs text-muted-foreground">由所有者管理</span>}
+                    </Button> : <span className="text-xs text-muted-foreground">你自己</span>}
                   </TableCell>
                 </TableRow>;
               })}
-              {visibleMembers.length === 0 && <TableRow><TableCell colSpan={4} className="py-10 text-center text-sm text-muted-foreground">{query ? '没有匹配的成员。' : '还没有成员。'}</TableCell></TableRow>}
+              {visibleMembers.length === 0 && <TableRow><TableCell colSpan={3} className="py-10 text-center text-sm text-muted-foreground">{query ? '没有匹配的成员。' : '还没有成员。'}</TableCell></TableRow>}
             </TableBody>
           </Table>
           {(offsets.members > 0 || team.data.nextMembersOffset !== null) && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-4 py-3 text-xs text-muted-foreground md:px-5">

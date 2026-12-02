@@ -54,22 +54,25 @@ async function fixture() {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }, env);
   async function invite(email = 'recipient@example.invalid') {
-    const response = await request('/api/companies/company/invitations', 'POST', 'owner', { email, role: 'member' });
+    const response = await request('/api/companies/company/invitations', 'POST', 'owner', { email });
     assert.equal(response.status, 200);
     return ((await response.json()) as { invitation: { id: string } }).invitation.id;
   }
   return { sqlite, env, request, invite, mails, setMailFailure: (value: boolean) => { failMail = value; }, close: () => sqlite.close() };
 }
 
-test('only company owners/admins can create invitations, and owner grants are never accepted', async () => {
+test('every member may invite a colleague, and invitations never carry a role', async () => {
   const f = await fixture();
   try {
-    assert.equal((await f.request('/api/companies/company/invitations', 'POST', 'staff', { email: 'recipient@example.invalid', role: 'member' })).status, 403);
-    assert.equal((await f.request('/api/companies/company/invitations', 'POST', 'other', { email: 'recipient@example.invalid', role: 'member' })).status, 404);
+    // A plain member is now allowed to invite; another company's owner is not.
+    assert.equal((await f.request('/api/companies/company/invitations', 'POST', 'staff', { email: 'colleague@example.invalid' })).status, 200);
+    assert.equal((await f.request('/api/companies/company/invitations', 'POST', 'other', { email: 'outsider@example.invalid' })).status, 404);
     assert.equal((await f.request('/api/companies/company/invitations', 'POST', 'owner', { email: 'recipient@example.invalid', role: 'owner' })).status, 400);
+    assert.equal((await f.request('/api/companies/company/invitations', 'POST', 'owner', { email: 'recipient@example.invalid', role: 'member' })).status, 400);
     await f.invite();
-    assert.equal(f.mails.length, 1);
-    assert.equal((await f.request('/api/companies/company/invitations', 'POST', 'owner', { email: 'recipient@example.invalid', role: 'admin' })).status, 409);
+    assert.equal(f.mails.length, 2);
+    assert.equal(f.sqlite.prepare('SELECT role FROM invitation').get()!.role, 'member');
+    assert.equal((await f.request('/api/companies/company/invitations', 'POST', 'owner', { email: 'recipient@example.invalid' })).status, 409);
   } finally { f.close(); }
 });
 
@@ -158,11 +161,11 @@ test('failure after the member write does not reopen the invitation or duplicate
   } finally { f.close(); }
 });
 
-test('mail failure keeps one recoverable invitation and resend preserves its role', async () => {
+test('mail failure keeps one recoverable invitation and resend keeps the member role', async () => {
   const f = await fixture();
   try {
     f.setMailFailure(true);
-    const response = await f.request('/api/companies/company/invitations', 'POST', 'owner', { email: 'recipient@example.invalid', role: 'member' });
+    const response = await f.request('/api/companies/company/invitations', 'POST', 'owner', { email: 'recipient@example.invalid' });
     assert.equal(response.status, 503);
     assert.equal((await response.json() as { error: { code: string } }).error.code, 'OPERATION_UNCONFIRMED');
     const rows = f.sqlite.prepare('SELECT id FROM invitation').all();
@@ -179,7 +182,7 @@ test('mail failure keeps one recoverable invitation and resend preserves its rol
 test('concurrent creation leaves one pending invitation and one accepted email delivery', async () => {
   const f = await fixture();
   try {
-    const responses = await Promise.all([0, 1].map(() => f.request('/api/companies/company/invitations', 'POST', 'owner', { email: 'recipient@example.invalid', role: 'member' })));
+    const responses = await Promise.all([0, 1].map(() => f.request('/api/companies/company/invitations', 'POST', 'owner', { email: 'recipient@example.invalid' })));
     assert.equal(responses.filter(response => response.status === 200).length, 1);
     assert.equal(f.sqlite.prepare('SELECT count(*) AS count FROM invitation').get()!.count, 1);
     assert.equal(f.mails.length, 1);

@@ -52,8 +52,7 @@ test('accounting API versions costs, freezes atomic basis, preserves history and
 test('accounting enforces live company/store permissions, validates input and uses business dates and FBP delivery status',{timeout:90_000},async t=>{
   const f=await fixture();t.after(f.close);
   assert.equal((await f.request(f.query,undefined,'staff')).status,200);assert.equal((await f.request(f.query,undefined,'other')).status,404);
-  for(const [path,body] of [['/rules',f.rules],['/costing',f.cost],['/capture',f.filter],['/expenses',{id:crypto.randomUUID(),storeId:'store-a',date:'2026-10-01',category:'other',amount:'2',note:'fee'}]] as const)assert.equal((await f.request(path,body,'staff')).status,404);
-  assert.equal((await f.request(f.query.replace('store-a','store-b'),undefined,'staff')).status,404);
+  // A plain member may now edit accounting; store scoping and tenant checks still apply.
   for(const query of [f.query+'&storeId=store-a',f.query+'&unknown=1',f.query.replace('2026-10-01','2026-02-30'),f.query.replace('2026-10-31','2026-09-01')])assert.equal((await f.request(query)).status,400);
   assert.equal((await f.request('/rules',{...f.rules,commissionRate:'1.1'})).status,400);
   assert.equal((await f.request('/costing',{...f.cost,purchasePrice:'-1'})).status,400);

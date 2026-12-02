@@ -45,107 +45,76 @@ async function fixture() {
     assert.equal(response.status, 200);
     cookies[id] = response.headers.getSetCookie().map(cookie => cookie.split(';', 1)[0]).join('; ');
   }
-  const request = (target: string, action: 'role' | 'remove', body: unknown, actor = 'owner', company = 'company', origin = env.APP_BASE_URL) => app.request(`${env.APP_BASE_URL}/api/companies/${company}/members/${target}-member/${action}`, {
+  const request = (target: string, body: unknown, actor = 'owner', company = 'company', origin = env.APP_BASE_URL) => app.request(`${env.APP_BASE_URL}/api/companies/${company}/members/${target}-member/remove`, {
     method: 'POST', headers: { cookie: cookies[actor] ?? '', origin, 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.30' }, body: JSON.stringify(body),
   }, env);
   return { sqlite, env, request, password, close: () => sqlite.close() };
 }
 
-test('member role changes are authenticated and restricted to the selected company and exact role contract', async () => {
+test('member removal requires a current verified session in the same company', async () => {
   const f = await fixture();
   try {
-    const body = { expectedRole: 'member', role: 'admin' };
-    assert.equal((await f.request('staff', 'role', body, '')).status, 401);
-    assert.equal((await f.request('staff', 'role', body, 'staff')).status, 403);
-    assert.equal((await f.request('staff', 'role', body, 'other')).status, 404);
-    assert.equal((await f.request('other', 'role', { expectedRole: 'owner', role: 'member', password: f.password })).status, 404);
-    assert.equal((await f.request('staff', 'role', { ...body, role: ['admin'] })).status, 400);
-    assert.equal((await f.request('staff', 'role', { ...body, role: 'owner,admin' })).status, 400);
-    assert.equal((await f.request('staff', 'role', { ...body, ignored: true })).status, 400);
-    assert.equal((await f.request('staff', 'role', body, 'owner', 'company', 'https://foreign.example.invalid')).status, 403);
-    const changed = await f.request('staff', 'role', body);
-    assert.equal(changed.status, 200);
-    assert.deepEqual(await changed.json(), { memberId: 'staff-member', role: 'admin' });
-    assert.equal(f.sqlite.prepare("SELECT role FROM member WHERE id='staff-member'").get()?.role, 'admin');
-  } finally { f.close(); }
-});
-
-test('administrators may manage non-owners but cannot grant or alter owner membership', async () => {
-  const f = await fixture();
-  try {
-    assert.equal((await f.request('staff', 'role', { expectedRole: 'member', role: 'owner', password: f.password }, 'admin')).status, 403);
-    assert.equal((await f.request('second-owner', 'role', { expectedRole: 'owner', role: 'member', password: f.password }, 'admin')).status, 403);
-    assert.equal((await f.request('second-owner', 'remove', { expectedRole: 'owner', password: f.password }, 'admin')).status, 403);
-    assert.equal((await f.request('staff', 'role', { expectedRole: 'member', role: 'admin' }, 'admin')).status, 200);
-    const removed = await f.request('staff', 'remove', { expectedRole: 'admin' }, 'admin');
+    const body = { expectedRole: 'member' };
+    assert.equal((await f.request('staff', body, '')).status, 401);
+    assert.equal((await f.request('staff', body, 'other')).status, 404);
+    assert.equal((await f.request('other', { expectedRole: 'owner' }, 'owner')).status, 404);
+    assert.equal((await f.request('staff', { ...body, role: 'admin' })).status, 400);
+    assert.equal((await f.request('staff', { ...body, ignored: true })).status, 400);
+    assert.equal((await f.request('staff', body, 'owner', 'company', 'https://foreign.example.invalid')).status, 403);
+    // Any member can remove any other member; roles no longer grant or withhold this.
+    const removed = await f.request('second-owner', { expectedRole: 'owner' }, 'staff');
     assert.equal(removed.status, 200);
-    assert.deepEqual(await removed.json(), { memberId: 'staff-member', role: null });
-    assert.equal((await f.request('admin', 'role', { expectedRole: 'admin', role: 'member' }, 'admin')).status, 200);
-    assert.equal((await f.request('owner', 'remove', { expectedRole: 'owner' }, 'admin')).status, 403);
+    assert.deepEqual(await removed.json(), { memberId: 'second-owner-member', role: null });
+    assert.equal(f.sqlite.prepare("SELECT count(*) AS total FROM member WHERE id='second-owner-member'").get()?.total, 0);
   } finally { f.close(); }
 });
 
-test('owner changes require the current password in the same request and record the affected role', async () => {
+test('a member cannot remove their own membership', async () => {
   const f = await fixture();
   try {
-    const body = { expectedRole: 'member', role: 'owner' };
-    const missing = await f.request('staff', 'role', body);
-    assert.equal(missing.status, 403);
-    assert.equal((await missing.json() as { error: { code: string } }).error.code, 'PASSWORD_CONFIRMATION_REQUIRED');
-    const wrong = await f.request('staff', 'role', { ...body, password: 'synthetic-incorrect-password' });
-    assert.equal(wrong.status, 403);
-    assert.equal((await wrong.json() as { error: { code: string } }).error.code, 'INVALID_PASSWORD');
-    const response = await f.request('staff', 'role', { ...body, password: f.password });
+    const response = await f.request('admin', { expectedRole: 'admin' }, 'admin');
+    assert.equal(response.status, 400);
+    assert.equal((await response.json() as { error: { code: string } }).error.code, 'INVALID_REQUEST');
+    assert.equal(f.sqlite.prepare("SELECT count(*) AS total FROM member WHERE id='admin-member'").get()?.total, 1);
+  } finally { f.close(); }
+});
+
+test('removal records the displayed role and never asks for a password', async () => {
+  const f = await fixture();
+  try {
+    const response = await f.request('staff', { expectedRole: 'member' });
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { memberId: 'staff-member', role: 'owner' });
     const audits = f.sqlite.prepare('SELECT action,outcome,actor_user_id,target_member_id,before_role,after_role FROM identity_audit_event WHERE request_id=? ORDER BY rowid').all(response.headers.get('x-request-id'));
     assert.deepEqual(audits.map(row => ({ ...row })), ['started', 'succeeded'].map(outcome => ({
-      action: 'member.role.update', outcome, actor_user_id: 'owner', target_member_id: 'staff-member', before_role: 'member', after_role: 'owner',
+      action: 'member.remove', outcome, actor_user_id: 'owner', target_member_id: 'staff-member', before_role: 'member', after_role: null,
     })));
-    assert.equal(JSON.stringify(f.sqlite.prepare('SELECT * FROM identity_audit_event').all()).includes(f.password), false);
-    assert.equal(f.sqlite.prepare('SELECT count(*) AS total FROM rate_limit').get()?.total, 1, 'password confirmation traverses the SDK database limiter');
+    assert.equal(f.sqlite.prepare('SELECT count(*) AS total FROM rate_limit').get()?.total, 0);
   } finally { f.close(); }
 });
 
-test('repeated incorrect password confirmations use the native persistent rate limit', async () => {
+test('stale expected roles return a conflict instead of removing the wrong member', async () => {
   const f = await fixture();
   try {
-    const body = { expectedRole: 'owner', role: 'admin', password: 'synthetic-incorrect-password' };
-    for (let index = 0; index < 5; index++) assert.equal((await f.request('second-owner', 'role', body)).status, 403);
-    const response = await f.request('second-owner', 'role', { ...body, password: f.password });
-    assert.equal(response.status, 429);
-    assert.equal((await response.json() as { error: { code: string } }).error.code, 'RATE_LIMITED');
-    assert.equal(f.sqlite.prepare("SELECT role FROM member WHERE id='second-owner-member'").get()?.role, 'owner');
+    assert.equal((await f.request('staff', { expectedRole: 'admin' })).status, 409);
+    assert.equal(f.sqlite.prepare("SELECT count(*) AS total FROM member WHERE id='staff-member'").get()?.total, 1);
+    // Legacy owner rows are removable: the last-owner guard was dropped with roles.
+    assert.equal((await f.request('owner', { expectedRole: 'owner' })).status, 400);
   } finally { f.close(); }
 });
 
-test('the last owner cannot be demoted or removed, while stale expected roles return a conflict', async () => {
+test('a missing audit intent prevents removal and a missing result audit reports uncertainty', async () => {
   const f = await fixture();
   try {
-    assert.equal((await f.request('staff', 'remove', { expectedRole: 'admin' })).status, 409);
-    assert.equal((await f.request('second-owner', 'remove', { expectedRole: 'owner', password: f.password })).status, 200);
-    for (const [action, body] of [['role', { expectedRole: 'owner', role: 'admin', password: f.password }], ['remove', { expectedRole: 'owner', password: f.password }]] as const) {
-      const response = await f.request('owner', action, body);
-      assert.equal(response.status, 409);
-      assert.equal((await response.json() as { error: { code: string } }).error.code, 'LAST_OWNER_REQUIRED');
-    }
-    assert.equal(f.sqlite.prepare("SELECT count(*) AS total FROM member WHERE organization_id='company' AND role='owner'").get()?.total, 1);
-  } finally { f.close(); }
-});
-
-test('a missing audit intent prevents change and a missing result audit reports uncertainty', async () => {
-  const f = await fixture();
-  try {
-    const body = { expectedRole: 'member', role: 'admin' };
+    const body = { expectedRole: 'member' };
     f.sqlite.exec("CREATE TRIGGER synthetic_audit_intent_failure BEFORE INSERT ON identity_audit_event WHEN NEW.outcome='started' BEGIN SELECT RAISE(ABORT,'Synthetic audit failure'); END");
-    assert.equal((await f.request('staff', 'role', body)).status, 503);
-    assert.equal(f.sqlite.prepare("SELECT role FROM member WHERE id='staff-member'").get()?.role, 'member');
+    assert.equal((await f.request('staff', body)).status, 503);
+    assert.equal(f.sqlite.prepare("SELECT count(*) AS total FROM member WHERE id='staff-member'").get()?.total, 1);
     f.sqlite.exec('DROP TRIGGER synthetic_audit_intent_failure');
     f.sqlite.exec("CREATE TRIGGER synthetic_audit_result_failure BEFORE INSERT ON identity_audit_event WHEN NEW.outcome='succeeded' BEGIN SELECT RAISE(ABORT,'Synthetic audit failure'); END");
-    const changed = await f.request('staff', 'role', body);
+    const changed = await f.request('staff', body);
     assert.equal(changed.status, 503);
     assert.equal((await changed.json() as { error: { code: string } }).error.code, 'OPERATION_UNCONFIRMED');
-    assert.equal(f.sqlite.prepare("SELECT role FROM member WHERE id='staff-member'").get()?.role, 'admin');
+    assert.equal(f.sqlite.prepare("SELECT count(*) AS total FROM member WHERE id='staff-member'").get()?.total, 0);
     assert.equal(f.sqlite.prepare("SELECT count(*) AS total FROM identity_audit_event WHERE outcome='started'").get()?.total, 1);
   } finally { f.close(); }
 });

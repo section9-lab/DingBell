@@ -1,4 +1,4 @@
-import { sqlManagesCompany, NOW_MS_WHOLE_SECONDS } from '../../platform/database/sql.ts';
+import { sqlMemberAccess, NOW_MS_WHOLE_SECONDS } from '../../platform/database/sql.ts';
 import * as v from 'valibot';
 import { knowledgeSourceSchema, type KnowledgeCitationRequest, type KnowledgeScope, type KnowledgeFilters } from '../../shared/knowledge.ts';
 import type { SettingsActor } from '../company-settings/storage.ts';
@@ -9,7 +9,7 @@ import { isTextPublication } from './text-profile-id.ts';
 export type KnowledgeActor = SettingsActor;
 export const knowledgeAccess = `SELECT 1 FROM member actor JOIN user caller ON caller.id=actor.user_id JOIN session login ON login.user_id=caller.id
   WHERE actor.organization_id=? AND actor.user_id=? AND login.id=? AND login.expires_at>${NOW_MS_WHOLE_SECONDS}
-  AND caller.email_verified=1 AND ${sqlManagesCompany('actor.role')}`;
+  AND caller.email_verified=1 AND ${sqlMemberAccess('actor.role')}`;
 export const knowledgeActorValues = (actor: KnowledgeActor) => [actor.orgId, actor.actorUserId, actor.sessionId];
 type DocumentRow = { id: string; kind: KnowledgeScope['kind']; store_id: string | null; product_ref: string | null; language: KnowledgeScope['language'];
   version: number; draft_revision: number; active_revision: number | null; updated_at: number; mutation_id: string };

@@ -5,7 +5,6 @@ import { bodyLimit } from 'hono/body-limit';
 import { timingSafeEqual } from 'hono/utils/buffer';
 import * as v from 'valibot';
 import { apiError, jsonResponse, type ApplicationEnv } from '../../http.ts';
-import { hasRole } from '../../shared/roles.ts';
 import { identityConfig } from '../identity/config.ts';
 import { bootstrapServices } from '../identity/services.ts';
 import type { IdentityBindings } from '../identity/bindings.ts';
@@ -206,12 +205,12 @@ export function registerBootstrapRoutes(app: Hono<ApplicationEnv>, deps: Identit
         if (!members.length) {
           await renew();
           // The SDK may have created the reserved company before interruption at its member write.
-          try { await auth.api.addMember({ body: { organizationId: company.id, userId: user.id, role: 'owner' } }); }
+          try { await auth.api.addMember({ body: { organizationId: company.id, userId: user.id, role: 'member' } }); }
           catch (error) { if (!(await findMembers()).length) throw error; }
           members = await findMembers();
         }
         if (members.length !== 1 || members[0].id !== job.expectedMemberId
-          || members[0].userId !== job.expectedUserId || !hasRole(members[0].role, 'owner')) throw new BootstrapConflict('Company ownership does not match the installation claim.');
+          || members[0].userId !== job.expectedUserId) throw new BootstrapConflict('Company membership does not match the installation claim.');
         // 三条预置回复策略：没有策略时 AI 托管不会自动回复任何会话（阶段视为策略缺失）。
         // 幂等，重复执行中断的启动步骤不会重复创建。
         await seedPresetPolicies(c.env.DB!, company.id, job.expectedUserId, crypto.randomUUID());

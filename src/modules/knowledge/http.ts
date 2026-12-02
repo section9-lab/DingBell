@@ -24,7 +24,7 @@ const invalid = (c: Context<ApplicationEnv>) => apiError(c, 'INVALID_REQUEST', '
 const unconfirmed = (c: Context<ApplicationEnv>) => apiError(c, 'OPERATION_UNCONFIRMED', 'The knowledge may have changed. Read its latest version before retrying.', 503);
 async function authorize(c: Context<ApplicationEnv>, actor: KnowledgeActor) {
   const company = await readCompanySettings(c.env.DB!, actor);
-  return !company ? unavailable(c) : !['owner', 'admin'].includes(company.role) ? apiError(c, 'FORBIDDEN', 'Only owners and administrators can manage knowledge.', 403) : null;
+  return !company ? unavailable(c) : null;
 }
 function recorder(c: Context<ApplicationEnv>, actor: KnowledgeActor, id: string, action: string, expectedVersion: number) {
   return async (outcome: AuditOutcome) => { await c.env.DB!.prepare(`INSERT INTO knowledge_audit_event

@@ -45,7 +45,8 @@ export function KnowledgePage({ company, refresh }: { company: Company; refresh:
     <div className="flex flex-wrap items-start justify-between gap-4"><div className="flex flex-col gap-2"><h1 className="page-title">知识库</h1><p className="text-sm text-muted-foreground">维护商品事实与店铺政策，发布后供 AI 按关键词直接检索回复。</p></div>
       {management && <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => navigate(() => { setNewId(null); setSearch({ import: 'files' }); })}>从文件导入</Button><Button variant="outline" onClick={() => navigate(() => { setNewId(null); setSearch({ import: 'products' }); })}>从商品导入</Button><Button onClick={() => navigate(() => { setNewId(crypto.randomUUID()); setSearch({}); })}><Plus data-icon="inline-start"/>新建知识</Button></div>}
     </div>
-    {!management ? <Alert><AlertTitle>需要管理员权限</AlertTitle><AlertDescription>知识的维护与发布由公司所有者或管理员负责。客服在消息中心查看已授权的回答依据。</AlertDescription></Alert> : <>
+    {<>
+      
       {stores.isError && <Alert><AlertTitle>店铺读取失败</AlertTitle><AlertDescription><p>请重新读取店铺后再修改知识范围。</p><Button variant="outline" onClick={() => void stores.refetch()}>重新读取店铺</Button></AlertDescription></Alert>}
       {stores.hasNextPage && <Button variant="outline" className="self-start" disabled={stores.isFetchingNextPage} onClick={() => void stores.fetchNextPage()}>加载更多店铺</Button>}
       {importing ? <div className="flex min-w-0 flex-col gap-4"><Button variant="ghost" className="self-start" onClick={()=>navigate(()=>setSearch({}))}>返回知识库</Button>{importing==='files'

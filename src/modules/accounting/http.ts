@@ -15,7 +15,7 @@ function invalid(c:Context<ApplicationEnv>){return apiError(c,'INVALID_REQUEST',
 function missing(c:Context<ApplicationEnv>){return apiError(c,'NOT_FOUND','The accounting store is not available.',404);}
 async function scope(c:Context<ApplicationEnv>,storeId:string,manage=false){
   const current=actor(c),company=await companyFor(c,current.orgId,current.actorUserId);
-  if(!company||manage&&(company.role!=='owner'&&company.role!=='admin'))return null;
+  if(!company)return null;
   return await findStore(c.env.DB!,current,storeId,manage)?current:null;
 }
 function search(c:Context<ApplicationEnv>,allowed:string[]){const params=new URL(c.req.url).searchParams;for(const key of params.keys())if(!allowed.includes(key)||params.getAll(key).length!==1)throw new RangeError();return Object.fromEntries(params);}

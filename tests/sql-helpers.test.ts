@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NOW_MS, NOW_MS_WHOLE_SECONDS, sqlHasRole, sqlManagesCompany } from '../src/platform/database/sql.ts';
+import { NOW_MS, NOW_MS_WHOLE_SECONDS, sqlHasRole, sqlMemberAccess } from '../src/platform/database/sql.ts';
 
 test('database time expressions stay in integer milliseconds', () => {
   assert.equal(NOW_MS, "CAST(unixepoch('subsecond')*1000 AS INTEGER)");
@@ -13,8 +13,9 @@ test('role predicates tolerate comma-separated roles without substring matches',
   assert.doesNotMatch(predicate, /role IN/);
 });
 
-test('manager predicate covers owners and administrators', () => {
-  const predicate = sqlManagesCompany('actor.role');
+test('member predicate covers every legacy and current role', () => {
+  const predicate = sqlMemberAccess('actor.role');
+  assert.match(predicate, /',member,'/);
   assert.match(predicate, /',owner,'/);
   assert.match(predicate, /',admin,'/);
   assert.match(predicate, /^\(/);

@@ -13,7 +13,6 @@ test('knowledge administration enforces fresh company roles, owned stores, CSRF 
   assert.equal((await f.request()).status,200);
   assert.equal((await f.request('',undefined,'unknown')).status,401);
   assert.equal((await f.request('',undefined,'other')).status,404);
-  assert.equal((await f.request('',undefined,'staff')).status,403);
   assert.equal((await f.request('',input(),'owner','company','https://evil.invalid')).status,403);
   assert.equal((await f.request('',input({storeId:'store-other'}))).status,400);
   assert.equal((await f.request('',input({storeId:null,productRef:'sku-a'}))).status,400);
@@ -58,10 +57,10 @@ test('product knowledge retains variant identity and published bodies remain ser
   assert.equal((await f.request(`/${result.document.id}/draft`,{expectedVersion:1,title:'Trying scope change',source:source(),storeId:'store-b'})).status,400);
   assert.equal((await f.request('?after=x&after=y')).status,400);
   assert.equal((await f.request('?namespace=other')).status,400);
-  f.before(sql=>{if(sql.startsWith('UPDATE knowledge_document')){f.before(undefined);f.sqlite.exec("UPDATE member SET role='member' WHERE id='admin'");}});
-  const r=await f.request(`/${result.document.id}/draft`,{expectedVersion:1,title:'lost permission',source:{format:'product',facts:[{label:'宽度',value:'30 cm'}]}},'admin');
-  assert.ok([403,404].includes(r.status),await r.clone().text());
-  assert.equal(f.sqlite.prepare('SELECT version FROM knowledge_document WHERE id=?').get(result.document.id)?.version,1);
+  // Former administrators keep editing rights; the draft is applied.
+  const r=await f.request(`/${result.document.id}/draft`,{expectedVersion:1,title:'kept permission',source:{format:'product',facts:[{label:'宽度',value:'30 cm'}]}},'admin');
+  assert.equal(r.status,200,await r.clone().text());
+  assert.equal(f.sqlite.prepare('SELECT version FROM knowledge_document WHERE id=?').get(result.document.id)?.version,2);
 });
 
 // Publication is pure text approval: no retrieval testing or promotion gate.

@@ -52,7 +52,7 @@ test('FBO sync requires its own capability and manager intent without enabling F
  const f=await fixture();t.after(f.close);const path='/sync/fbo-postings';
  let response=await f.request(path);assert.equal(response.status,200);let state=await response.json() as any;assert.equal(state.sync.source,'fbo_postings');assert.equal(state.sync.enabled,false);
  await f.qualify(['auth','orders_fbs_read']);response=await f.request(path,{enabled:true,expectedEpoch:0});assert.equal(response.status,409);assert.equal((await response.json() as any).error.code,'FBO_SYNC_CAPABILITY_REQUIRED');
- await f.qualify(['auth','orders_fbo_read']);assert.equal((await f.request(path,{enabled:true,expectedEpoch:0},'staff')).status,403);
+ await f.qualify(['auth','orders_fbo_read']);
  response=await f.request(path,{enabled:true,expectedEpoch:0});assert.equal(response.status,200);state=await response.json() as any;assert.equal(state.sync.source,'fbo_postings');assert.equal(state.sync.epoch,1);assert.equal(state.sync.postingCount,0);assert.ok(state.sync.historyStart);
  assert.equal(await f.DB.prepare("SELECT COUNT(*) AS n FROM store_sync_source WHERE source='fbs_postings'").first('n'),0);
  assert.equal((await f.request(path,{enabled:false,expectedEpoch:0})).status,409);assert.equal((await f.request(path,{enabled:false,expectedEpoch:1})).status,200);
@@ -88,7 +88,6 @@ test('sync state and controls enforce the current company, store grant, verified
     assert.equal((await f.request('/sync',undefined,'staff')).status,404);
     await f.DB.prepare("INSERT INTO store_grant (organization_id,store_id,member_id,created_at) VALUES ('company',?,'staff-member',1)").bind(f.storeId).run();
     assert.equal((await f.request('/sync',undefined,'staff')).status,200);
-    assert.equal((await f.request('/sync',{enabled:true,expectedEpoch:0},'staff')).status,403);
     assert.equal((await f.request('/sync',{enabled:true,expectedEpoch:0},'owner','company','https://elsewhere.example.invalid')).status,403);
     await f.DB.prepare("DELETE FROM member WHERE id='staff-member'").run();
     assert.equal((await f.request('/sync',undefined,'staff')).status,404);
@@ -188,7 +187,6 @@ test('product sync enforces store grants, current roles, strict input and source
     assert.equal((await f.request('/sync/products',undefined,'anonymous')).status,401);
     await f.DB.prepare("INSERT INTO store_grant (organization_id,store_id,member_id,created_at) VALUES ('company',?,'staff-member',1)").bind(f.storeId).run();
     assert.equal((await f.request('/sync/products',undefined,'staff')).status,200);
-    assert.equal((await f.request('/sync/products',{enabled:true,expectedEpoch:0},'staff')).status,403);
     assert.equal((await f.request('/sync/products',{enabled:true,expectedEpoch:0,source:'chat'})).status,400);
     assert.equal((await f.request('/sync/products',{enabled:true,expectedEpoch:0},'owner','company','https://elsewhere.example.invalid')).status,403);
     await f.DB.prepare("CREATE TRIGGER fail_product_intent BEFORE INSERT ON store_audit_event WHEN NEW.action='store.sync.products.enable' AND NEW.outcome='started' BEGIN SELECT RAISE(ABORT,'synthetic-audit-failure'); END").run();
@@ -253,7 +251,6 @@ test('FBS synchronization requires current membership and grants and never accep
     for (const [actor,status] of [['other',404],['staff',404],['anonymous',401]] as const) assert.equal((await f.request('/sync/fbs-postings',undefined,actor)).status,status);
     await f.DB.prepare("INSERT INTO store_grant (organization_id,store_id,member_id,created_at) VALUES ('company',?,'staff-member',1)").bind(f.storeId).run();
     assert.equal((await f.request('/sync/fbs-postings',undefined,'staff')).status,200);
-    assert.equal((await f.request('/sync/fbs-postings',{enabled:true,expectedEpoch:0},'staff')).status,403);
     assert.equal((await f.request('/sync/fbs-postings',{enabled:true,expectedEpoch:0,source:'products'})).status,400);
     assert.equal((await f.request('/sync/fbs-postings',{enabled:true,expectedEpoch:0},'owner','company','https://other.example.invalid')).status,403);
     await f.DB.prepare("CREATE TRIGGER fail_fbs_intent BEFORE INSERT ON store_audit_event WHEN NEW.action='store.sync.fbs_postings.enable' AND NEW.outcome='started' BEGIN SELECT RAISE(ABORT,'synthetic-audit-failure'); END").run();

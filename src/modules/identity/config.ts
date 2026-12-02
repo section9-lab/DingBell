@@ -1,8 +1,24 @@
 import type { BetterAuthOptions } from 'better-auth';
 import { emailOTP, organization } from 'better-auth/plugins';
+import { createAccessControl } from 'better-auth/plugins/access';
+import { defaultStatements } from 'better-auth/plugins/organization/access';
 import { createAuthMiddleware } from 'better-auth/api';
 import type { IdentityBindings } from './bindings.ts';
 import type { Mailer, MailMessage, MailScheduler } from '../mail/types.ts';
+
+/**
+ * DingBell has no privileged company role: every member may invite, remove members,
+ * edit the company and manage its data. better-auth still validates role permissions
+ * for its own organization endpoints, so all three built-in roles share one role set.
+ */
+const organizationAccess = createAccessControl(defaultStatements);
+const everyMember = organizationAccess.newRole({
+  organization: ['update', 'delete'],
+  member: ['create', 'update', 'delete'],
+  invitation: ['create', 'cancel'],
+  team: ['create', 'update', 'delete'],
+  ac: ['create', 'read', 'update', 'delete'],
+});
 
 export interface IdentityConfig {
   baseURL: string;
@@ -81,6 +97,8 @@ export function authOptions(config: IdentityConfig, options: {
         options.ids?.[model as keyof NonNullable<typeof options.ids>] ?? crypto.randomUUID() } } : {}),
     },
     plugins: [organization({
+      ac: organizationAccess,
+      roles: { owner: everyMember, admin: everyMember, member: everyMember },
       allowUserToCreateOrganization: options.createOrganization ?? false,
       requireEmailVerificationOnInvitation: true,
       ...(options.mailer ? { sendInvitationEmail: async (data: { email: string; id: string; organization: { name: string } }) => {

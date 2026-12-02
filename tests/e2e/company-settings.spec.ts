@@ -74,8 +74,8 @@ test('uncertain saves require reconciliation, while members can only read settin
   expect((await (await page.request.get(api(application))).json()).version).toBe(1);
   await page.context().clearCookies(); await login(page,application,'member@example.invalid');
   await page.goto(`${application.baseURL}/workspace/settings`); await expect(zone).toHaveValue('America/New_York');
-  await expect(zone).toBeDisabled(); await expect(save).toHaveCount(0);
-  await expect(page.getByText('仅公司所有者和管理员可以修改。',{exact:true})).toBeVisible();
+  // Every member has the same rights: the editor stays usable.
+  await expect(zone).toBeEnabled(); await expect(save).toBeVisible();
 });
 
 test('a settings outage labels the UTC fallback and allows an explicit recovery without sending messages',async({page,application})=>{

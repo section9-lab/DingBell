@@ -66,7 +66,6 @@ export function ProductSourcingForm({companyId,storeId,product,canEdit,date,onSa
       <Button type="submit" disabled={!canEdit||pending}>{pending&&<Spinner aria-hidden="true"/>}保存货源与采购价</Button>
       {saved&&canEdit&&<Button type="button" variant="ghost" disabled={pending} onClick={async()=>{if(await save(null)){form.reset({supplySource:'',purchaseUrl:'',purchasePrice:'',purchaseCurrency:values.purchaseCurrency});}}}>清除记录</Button>}
       {confirmed&&<p role="status" className="text-sm text-muted-foreground">已保存。</p>}
-      {!canEdit&&<p className="text-sm text-muted-foreground">仅公司所有者和管理员可以维护货源与采购价。</p>}
     </div>
     {error!==null&&<div className="sm:col-span-2"><ErrorNotice error={error}/></div>}
   </form>;

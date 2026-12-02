@@ -28,7 +28,6 @@ export function registerPushRoutes(app:Hono<ApplicationEnv>){
  });
  app.post(base,configured,limitedBody,signedIn,async c=>{
   const who=actor(c),storeId=c.req.param('storeId')!,company=await companyFor(c,who.orgId,who.actorUserId);if(!company)return notFound(c);
-  if(company.role!=='owner'&&company.role!=='admin')return apiError(c,'FORBIDDEN','Only managers may configure Push.',403);
   if(!await findStore(c.env.DB!,who,storeId,true))return notFound(c);
   const parsed=v.safeParse(pushCommandSchema,await c.req.json().catch(()=>null));if(!parsed.success)return apiError(c,'INVALID_REQUEST','Invalid Push command.',400);
   const command=parsed.output,db=c.env.DB!,scope={orgId:who.orgId,storeId},current=await readEndpoint(db,scope);if((current?.revision??0)!==command.expectedRevision)return conflict(c);
@@ -65,7 +64,6 @@ export function registerPushRoutes(app:Hono<ApplicationEnv>){
  /** Registers this store's callback with Ozon (Notification beta) and asks Ozon to verify it. */
  app.post(`${base}/register`,configured,limitedBody,signedIn,async c=>{
   const who=actor(c),storeId=c.req.param('storeId')!,company=await companyFor(c,who.orgId,who.actorUserId);if(!company)return notFound(c);
-  if(company.role!=='owner'&&company.role!=='admin')return apiError(c,'FORBIDDEN','Only managers may configure Push.',403);
   const parsed=v.safeParse(registerSchema,await c.req.json().catch(()=>null));if(!parsed.success)return apiError(c,'INVALID_REQUEST','Provide the displayed Push revision.',400);
   const db=c.env.DB!,store=await findStore(db,who,storeId,true);if(!store)return notFound(c);
   if(!credentialConfig(c.env))return apiError(c,'CREDENTIALS_NOT_CONFIGURED','Configure credential encryption first.',503);

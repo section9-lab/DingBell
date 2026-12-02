@@ -1,4 +1,4 @@
-import { sqlHasRole, sqlManagesCompany } from '../../platform/database/sql.ts';
+import { sqlHasRole } from '../../platform/database/sql.ts';
 import { MAX_TIMESTAMP_MS } from '../../shared/time.ts';
 import * as v from 'valibot';
 import {checkedAiReceipt} from './ai-state.ts';
@@ -20,8 +20,8 @@ const columns=`control.organization_id AS organizationId,control.store_id AS sto
   control.assigned_member_id AS assignedMemberId,control.updated_at AS updatedAt,control.work_status AS workStatus,control.repair_due_at AS repairDueAt`;
 const scopeWhere='controller_id=? AND organization_id=? AND store_id=? AND conversation_id=?';
 const targetEligibility=`target.organization_id=store.organization_id AND person.email_verified=1
-  AND (${sqlManagesCompany('target.role')} OR (${sqlHasRole('target.role','member')} AND EXISTS (SELECT 1 FROM store_grant AS permission
-    WHERE permission.organization_id=store.organization_id AND permission.store_id=store.id AND permission.member_id=target.id)))`;
+  AND (${sqlHasRole('target.role','owner')} OR ${sqlHasRole('target.role','admin')} OR EXISTS (SELECT 1 FROM store_grant AS permission
+    WHERE permission.organization_id=store.organization_id AND permission.store_id=store.id AND permission.member_id=target.id))`;
 function parameters(scope:ControlScope){if(!v.is(scopeSchema,scope))throw new RangeError('INVALID_CONTROL_SCOPE');return [scope.controllerId,scope.organizationId,scope.storeId,scope.conversationId];}
 function time(value:number){if(!v.is(timestamp,value))throw new RangeError('INVALID_CONTROL_TIME');}
 function accessParameters(actor:ControlActor,conversationId:string){

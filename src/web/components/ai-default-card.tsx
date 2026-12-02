@@ -39,7 +39,6 @@ export function AiDefaultCard({ companyId }: { companyId: string }) {
         {data?.updatedAt && <span className="text-xs text-muted-foreground">· 更新于 {data.updatedAt.replace('.000Z', 'Z')}</span>}
       </p>
       {message && <p className="text-sm text-muted-foreground">{message}</p>}
-      {data && !data.canManage && <p className="text-sm text-muted-foreground">仅公司所有者和管理员可以修改。</p>}
     </CardContent>
     <CardFooter className="flex flex-wrap gap-2">
       <Button disabled={pending || !data?.canManage || data.enabled} onClick={() => void change(true)}>{pending && <Spinner />}默认开启 AI</Button>

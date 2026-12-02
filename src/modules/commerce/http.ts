@@ -86,7 +86,6 @@ export function registerCommerceRoutes(app:Hono<ApplicationEnv>){
   app.post(`${base}/products/:productId/sourcing`,configured,limitedBody,signedIn,async c=>{
     const current=actor(c),company=await companyFor(c,current.orgId,current.actorUserId);
     if(!company)return notFound(c);
-    if(company.role!=='owner'&&company.role!=='admin')return apiError(c,'FORBIDDEN','Only company owners and administrators may record sourcing facts.',403);
     const parsed=v.safeParse(sourcingBody,await c.req.json().catch(()=>null));if(!parsed.success)return invalid(c);
     const id=c.req.param('productId')!,{storeId,supplySource,purchaseUrl,purchasePrice,purchaseCurrency}=parsed.output;
     if(!productId.test(id))return invalid(c);

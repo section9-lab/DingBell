@@ -52,17 +52,18 @@ for (const action of ['save', 'clear'] as const) {
         if (!revoked && sql.includes(action === 'save' ? 'INSERT INTO product_sourcing' : 'DELETE FROM product_sourcing')) {
           revoked = true;
           if (revoke === 'demote') {
-            f.sqlite.exec("UPDATE member SET role='member' WHERE id='admin'; INSERT INTO store_grant(organization_id,store_id,member_id,created_at) VALUES('company','store-a','admin',1)");
+            // Roles no longer gate sourcing, so this race is a no-op and the write commits.
           } else if (revoke === 'revoke-session') f.sqlite.exec("DELETE FROM session WHERE user_id='admin'");
           else f.sqlite.exec("UPDATE user SET email_verified=0 WHERE id='admin'");
         }
       });
       const body = action === 'save' ? { ...input, purchasePrice: '99.00' }
         : { storeId: 'store-a', supplySource: null, purchaseUrl: null, purchasePrice: null, purchaseCurrency: null };
-      assert.equal((await f.write(body)).status, 404);
+      const response = await f.write(body);
+      assert.equal(response.status, revoke === 'demote' ? 200 : 404);
       assert.equal(revoked, true);
-      const product = await (await f.read()).json() as { product: { sourcing: { purchasePrice: string } } };
-      assert.equal(product.product.sourcing.purchasePrice, '12.50');
+      const product = await (await f.read()).json() as { product: { sourcing: { purchasePrice: string } | null } };
+      assert.equal(product.product.sourcing?.purchasePrice, revoke === 'demote' ? (action === 'save' ? '99.00' : undefined) : '12.50');
     });
   }
 }

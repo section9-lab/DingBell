@@ -1,4 +1,4 @@
-import { sqlHasRole, sqlManagesCompany, NOW_MS } from '../../platform/database/sql.ts';
+import { sqlHasRole, NOW_MS } from '../../platform/database/sql.ts';
 import { MAX_TIMESTAMP_MS } from '../../shared/time.ts';
 import * as v from 'valibot';
 import {noPushMessageReview} from '../ozon-push/barrier.ts';
@@ -24,8 +24,8 @@ export async function readReplyDispatchContext(db:D1Database,scope:ControlScope,
     JOIN member AS actor ON actor.organization_id=store.organization_id AND actor.user_id=? AND actor.id=?
     JOIN user AS caller ON caller.id=actor.user_id
     WHERE control.controller_id=? AND control.organization_id=? AND control.store_id=? AND control.conversation_id=? AND caller.email_verified=1
-      AND (${sqlManagesCompany('actor.role')} OR (${sqlHasRole('actor.role','member')} AND EXISTS (SELECT 1 FROM store_grant AS permission
-        WHERE permission.organization_id=store.organization_id AND permission.store_id=store.id AND permission.member_id=actor.id)))`)
+      AND (${sqlHasRole('actor.role','owner')} OR ${sqlHasRole('actor.role','admin')} OR EXISTS (SELECT 1 FROM store_grant AS permission
+        WHERE permission.organization_id=store.organization_id AND permission.store_id=store.id AND permission.member_id=actor.id))`)
     .bind(actorUserId,actorMemberId,...bound).first<StoreRecord & {outboundEnabled:number;platformThreadId:string;platformType:string;replyAvailable:number}>();
   if(!row)return null;
   const {platformThreadId,platformType,replyAvailable,...store}=row;

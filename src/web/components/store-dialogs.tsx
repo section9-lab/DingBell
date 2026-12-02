@@ -96,7 +96,7 @@ export function StoreGrantsDialog({ companyId, store, pending, close, change }: 
   return <Dialog open onOpenChange={open => { if (!open && !pending) close(); }}>
     <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
       <DialogHeader><DialogTitle>店铺访问权限</DialogTitle>
-        <DialogDescription>{store.name} · 每项授权立即生效。所有者和管理员按公司角色访问全部店铺；普通成员只可访问明确授权的店铺。</DialogDescription>
+        <DialogDescription>{store.name} · 每项授权立即生效。所有成员权限相同，只有被授权的店铺会出现在消息中心。</DialogDescription>
       </DialogHeader>
       {grants.isPending || grants.isFetching ? <p role="status">正在读取权限…</p> : grants.isError || !grants.data ? <>
         <ErrorNotice error={grants.error} /><Button variant="outline" onClick={() => void grants.refetch()}>重新读取权限</Button>

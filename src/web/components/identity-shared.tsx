@@ -5,7 +5,6 @@ import { DingBellLogo } from './dingbell-logo';
 import { Skeleton } from './ui/skeleton';
 import { Spinner } from './ui/spinner';
 import { ApiError } from '../lib/api';
-import { parseRoles } from '../lib/roles';
 
 export function Brand() {
   return (
@@ -94,15 +93,7 @@ export function LoadingPage({
   );
 }
 
-export function roleLabel(role: string) {
-  const labels: Record<string, string> = {
-    owner: '所有者',
-    admin: '管理员',
-    member: '成员',
-  };
-  return (
-    parseRoles(role)
-      .map((value) => labels[value] ?? '自定义角色')
-      .join('、') || '自定义角色'
-  );
+/** DingBell has no privileged company role, so every member is shown the same way. */
+export function roleLabel(_role: string) {
+  return '成员';
 }
