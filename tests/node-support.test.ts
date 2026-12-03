@@ -14,12 +14,12 @@ import {insertCompanyModel} from '../src/modules/company-model/storage.ts';
 import {sealModelKey} from '../src/modules/company-model/security.ts';
 import {resolveSupportConfiguration} from '../src/modules/company-model/runtime.ts';
 
-const config={maxGenerations:1,model:{provider:'nvidia' as const,model:'nvidia/nemotron-3.5-super-vl-120b-a12b',modelConfigVersion:'support-v1',promptVersion:'support-v1',maxInputTokens:262144,maxOutputTokens:512,pricing:{version:'synthetic',currency:'USD' as const,inputMicrosPerMillion:100,outputMicrosPerMillion:200,cacheReadMicrosPerMillion:50,cacheWriteMicrosPerMillion:100}}};
+const config={maxGenerations:1,model:{provider:'nvidia' as const,model:'nvidia/nemotron-3.5-super-vl-120b-a12b',modelConfigVersion:'support-v1',promptVersion:'support-v1',maxInputTokens:1048576,maxOutputTokens:512,pricing:{version:'synthetic',currency:'USD' as const,inputMicrosPerMillion:100,outputMicrosPerMillion:200,cacheReadMicrosPerMillion:50,cacheWriteMicrosPerMillion:100}}};
 for(const mode of ['handoff','cancel-before-dispatch','company-model'] as const)test(`Node Support ${mode} keeps its budget, original execution and tool authority`,{timeout:30000},async context=>{
  const directory=await mkdtemp(join(tmpdir(),'dingbell-node-support-'));let calls=0;
  const company=mode==='company-model';
- const options:Parameters<typeof createNodeApplication>[0]={dataDirectory:directory,migrationsDirectory:resolve('migrations'),variables:{...(company?{AI_OUTBOUND_ENABLED:'true',OUTBOUND_ENABLED:'true'}:{}),NVAPI_KEY:company?undefined:'synthetic-never-real',AI_RECEPTION_CONFIG_JSON:JSON.stringify(config),STORE_CREDENTIAL_ACTIVE_KEY:'v1',STORE_CREDENTIAL_KEYS:JSON.stringify({v1:Buffer.alloc(32,5).toString('base64')})},providerFetch:async(input,init)=>{
-  assert.equal(String(input),company?'https://api.openai.com/v1/chat/completions':'https://integrate.api.nvidia.com/v1/chat/completions');calls++;
+ const options:Parameters<typeof createNodeApplication>[0]={dataDirectory:directory,migrationsDirectory:resolve('migrations'),variables:{...(company?{AI_OUTBOUND_ENABLED:'true',OUTBOUND_ENABLED:'true'}:{}),NVIDIA_API_KEY:company?undefined:'synthetic-never-real',AI_RECEPTION_CONFIG_JSON:JSON.stringify(config),STORE_CREDENTIAL_ACTIVE_KEY:'v1',STORE_CREDENTIAL_KEYS:JSON.stringify({v1:Buffer.alloc(32,5).toString('base64')})},providerFetch:async(input,init)=>{
+  assert.equal(String(input),company?'https://api.openai.com/v1/chat/completions':`${await import('../packages/agent-runtime/catalog.ts').then(m=>m.findChatModel('nvidia','nvidia/nemotron-3.5-super-vl-120b-a12b')!.model.baseUrl)}/chat/completions`);calls++;
   if(company)assert.equal(new Headers(init?.headers).get('authorization'),'Bearer synthetic-company-key');
   const body=JSON.parse(String(init?.body)) as {model:string;tools:{function:{name:string}}[]};
   assert.equal(body.model,company?'synthetic-customer-model':config.model.model);assert.deepEqual(body.tools.map(tool=>tool.function.name),company?['request_handoff','bash','read','get_product_info','get_order_status','send_message']:['request_handoff']);

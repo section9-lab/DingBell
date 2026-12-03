@@ -4,7 +4,7 @@ import {conversationControlFixture} from './fixtures/conversation-control.ts';
 import {createPolicy,changePolicy} from '../src/modules/reply-policies/storage.ts';
 import {readAiExecution} from '../src/modules/ai-runs/storage.ts';
 import {executeAiRun,type SupportRuntime} from '../src/modules/ai-runs/execution.ts';
-const config={maxGenerations:2,model:{provider:'nvidia',model:'nvidia/nemotron-3.5-super-vl-120b-a12b',modelConfigVersion:'support-v1',promptVersion:'support-v1',maxInputTokens:262144,maxOutputTokens:2048,
+const config={maxGenerations:2,model:{provider:'nvidia',model:'nvidia/nemotron-3.5-super-vl-120b-a12b',modelConfigVersion:'support-v1',promptVersion:'support-v1',maxInputTokens:1048576,maxOutputTokens:2048,
  pricing:{version:'synthetic',currency:'USD',inputMicrosPerMillion:1000000,outputMicrosPerMillion:1000000,cacheReadMicrosPerMillion:1000000,cacheWriteMicrosPerMillion:1000000}}};
 async function fixture(){
  const f=await conversationControlFixture(undefined,{}),actor={...f.actor(),expectedMemberId:'owner-member'};
@@ -16,7 +16,7 @@ async function fixture(){
    assert.ok(await createPolicy(f.db,actor,id,value));assert.ok(await changePolicy(f.db,actor,id,1,{action:'test'},crypto.randomUUID()));assert.ok(await changePolicy(f.db,actor,id,2,{action:'publish'},crypto.randomUUID()));return {id,value};
   };
   const request=(policyId:string)=>({runId:crypto.randomUUID(),expectedVersion:0,messageId:'question',policyId,stage:'presale',language:'ru'});
-  const env={DB:f.db,NVAPI_KEY:'synthetic-only',AGENT_RUNTIME:{} as any,AI_RECEPTION_CONFIG_JSON:JSON.stringify(config),
+  const env={DB:f.db,NVIDIA_API_KEY:'synthetic-only',AGENT_RUNTIME:{} as any,AI_RECEPTION_CONFIG_JSON:JSON.stringify(config),
    CONVERSATION_CONTROLLER:{idFromName:(id:string)=>id,get:()=>({readAiWork:async(scope:any,runId:string)=>(await f.call('ai-work-read',{runId},scope)).body})} as any};
   return {...f,actor,policy,request,env};
  }catch(error){await f.close();throw error;}
@@ -52,7 +52,7 @@ test('execution chooses server prices and budget once before touching the native
 test('disabled, missing or malformed server configuration never reserves funds or touches runtime',{timeout:30000},async t=>{
  const f=await fixture();t.after(f.close);const p=await f.policy(),request=f.request(p.id);assert.equal((await f.call('ai-start',{request})).body.outcome,'accepted');
  let touched=0;const runtime={lookup:async()=>{touched++;throw new Error('unexpected native call');}} as unknown as SupportRuntime;
- for(const patch of [{NVAPI_KEY:''},{AI_RECEPTION_CONFIG_JSON:undefined},{AI_RECEPTION_CONFIG_JSON:'bad'},{AGENT_RUNTIME:undefined}]){
+ for(const patch of [{NVIDIA_API_KEY:''},{AI_RECEPTION_CONFIG_JSON:undefined},{AI_RECEPTION_CONFIG_JSON:'bad'},{AGENT_RUNTIME:undefined}]){
   assert.equal((await executeAiRun({...f.env,...patch},f.scope,request.runId,{runtime})).status,'unavailable');
  }
  assert.equal(touched,0);assert.equal(await readAiExecution(f.db,f.scope,request.runId),null);

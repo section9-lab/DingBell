@@ -523,7 +523,7 @@ Flue 的提供方注册按 ID 全局覆盖，因此本 Agent 使用 `dingbell-re
 
 **前端恢复。** 使用现有 ShadCN Sheet、表单和结果组件，不新增依赖。发送首个请求前，sessionStorage 必须成功保存按用户/公司/成员/会话隔离的原请求标识与目标；不保存消费者正文或生成答案。不能确认保存时停止派发。刷新或重新打开读取原编号，等待状态只轮询 GET；未知 POST 不自动重试、不自动换编号。索引失败和遗失原生回执分别提供明确的原测试恢复入口。新建测试需用户主动操作；不存在发送按钮或自动写回回复草稿。旧缓存读取失败时隐藏，跨成员结果由客户端合同再次拒绝。
 
-**部署配置。** 默认 `REPLY_TEST_ENABLED=false`。启用要求 `NVAPI_KEY`、`FLUE_REPLY_TEST_AGENT`、`KNOWLEDGE_AI`、`KNOWLEDGE_INDEX` 和以下两个服务端 JSON 配置，同时需要当前有效且已启用的公司生成预算：
+**部署配置。** 默认 `REPLY_TEST_ENABLED=false`。启用要求 `NVIDIA_API_KEY`、`FLUE_REPLY_TEST_AGENT`、`KNOWLEDGE_AI`、`KNOWLEDGE_INDEX` 和以下两个服务端 JSON 配置，同时需要当前有效且已启用的公司生成预算：
 
 - `REPLY_TEST_CONFIG_JSON`：沿用 `TranslationConfig` 的金额单位和严格字段，模型 `nvidia/nemotron-3-super-120b-a12b`、`modelConfigVersion=nvidia-reply-test-v1`、`promptVersion=grounded-reply-v1`、输入窗口至少 262144、输出 1–2048；四类 token 单价必须明确审核，不能借用翻译运行。
 - `REPLY_TEST_QUERY_CONFIG_JSON`：`profile=bge-m3-1024-bytes2400-v1`、`priceVersion`、`maxInputTokens`、`inputMicrosPerMillion`、`dailyLimitMicros`、`maxQueries`。窗口 60000–1000000，次数 1–1000000，金额为非负安全整数微美元。
@@ -1461,7 +1461,7 @@ Flue 2.2.2 的 `init().abort()` 是实例级中止，源码没有把 handle 的 
 
 新增部署变量 `AI_RECEPTION_CONFIG_JSON`，与策略测试/翻译配置分开，默认留空。结构为 `{model: TranslationConfig, maxGenerations: number}`；`model` 使用既有严格价格合同，包含 `provider`、`model`、模型/提示版本、输入/输出上限和四项微美元价格。`maxGenerations` 为 1–8；缺少价格、未知字段、非整数、负数或整次预留溢出均拒绝，不能推断免费价格。已确认免费时各项价格明确填 0，运行次数限制仍保留。
 
-生产配置与实际 Support Provider 共用同一模型约束：已锁定 SDK 的 NVIDIA `nvidia/nemotron-3-super-120b-a12b`、`support-v1` 模型和提示版本；输入预留至少覆盖 SDK 公布的上下文窗口，输出范围 1–2048。当前 SDK 上下文为 262144；运行时仍从已安装 SDK 的目录核对，不通过浏览器传入模型或 URL。费用计算复用执行账本的规范化和向上取整：单轮覆盖输入/输出及缓存最高输入费率，整次预留为单轮乘以轮数。已有执行继续使用其冻结配置，不读取新部署配置来改写旧费用。
+生产配置与实际 Support Provider 共用同一模型约束：部署在 `AI_RECEPTION_CONFIG_JSON` 里指定 provider 和 model，服务端用内置 pi-ai 目录核对二者是否存在、读取该模型的 `baseUrl` 与上下文窗口；输入预留至少覆盖目录公布的上下文窗口，输出范围 1–2048。DingBell 不再维护自己的模型名、URL 或 NVIDIA 常量；目录里没有的模型直接拒绝，不通过浏览器传入模型或 URL。费用计算复用执行账本的规范化和向上取整：单轮覆盖输入/输出及缓存最高输入费率，整次预留为单轮乘以轮数。已有执行继续使用其冻结配置，不读取新部署配置来改写旧费用。
 
 预算 GET 的管理员响应增加配置摘要：接待总开关、模型密钥/绑定是否配置、模型与价格合同是否有效，以及有效时的模型名、轮数、单轮/整次预留额。模型配置字符串限制 32768 字符；无效配置返回明确未配置和空金额，非 0 金额。响应不包含密钥、原始价格对象或配置正文；读取不访问供应商、不创建执行或取得额度。前端复核整次金额与轮数的精确关系，区分总开关、部署准备状态与公司预算。
 

@@ -6,7 +6,7 @@ import type { EntryRecord } from '@earendil-works/pi-durable';
 import type { AgentAuthority, AgentDefinition, AgentReceipt } from './contracts.ts';
 
 test('Pi business tool termination is a successful original submission without a second model call',async()=>{
-  const definition:AgentDefinition={uid:'fixture',kind:'support',requestId:'original',acceptedAt:new Date().toISOString(),input:'untrusted question',instructions:'Use finish_fixture.',modelId:'nvidia/nemotron-3-super-120b-a12b',maxOutputTokens:512,
+  const definition:AgentDefinition={uid:'fixture',kind:'support',requestId:'original',acceptedAt:new Date().toISOString(),input:'untrusted question',instructions:'Use finish_fixture.',modelId:'nvidia/nemotron-3.5-super-vl-120b-a12b',provider:'nvidia',maxOutputTokens:512,
     tools:[{name:'finish_fixture',description:'Finish the synthetic task.',parameters:{type:'object',properties:{},additionalProperties:false},timeoutMs:1000}]};
   let calls=0,tools=0,receipt:AgentReceipt|null=null;
   const authority:AgentAuthority={async describe(){return definition;},async apiKey(){return 'synthetic';},async bind(_uid,value){receipt=value;},async receipt(){return receipt;},async metadata(){return{};},

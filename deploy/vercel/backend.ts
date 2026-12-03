@@ -7,7 +7,7 @@ import { configuration, productionRequest } from './config.ts';
 const sandboxPrefix='dingbell-business-',driveName='dingbell-business-data';
 let opening:Promise<Sandbox>|undefined;
 const environmentKeys=['BETTER_AUTH_SECRET','BOOTSTRAP_SECRET','RESEND_API_KEY','MAIL_FROM','STORE_CREDENTIAL_KEYS','STORE_CREDENTIAL_ACTIVE_KEY',
-  'REPLY_TEST_ENABLED','AI_RECEPTION_ENABLED','AI_RECEPTION_CONFIG_JSON','AI_OUTBOUND_ENABLED','OUTBOUND_ENABLED','AI_KNOWLEDGE_QUERY_CONFIG_JSON'];
+  'REPLY_TEST_ENABLED','AI_RECEPTION_ENABLED','AI_RECEPTION_CONFIG_JSON','AI_OUTBOUND_ENABLED','OUTBOUND_ENABLED','AI_KNOWLEDGE_QUERY_CONFIG_JSON','NVIDIA_API_KEY'];
 async function files(directory:string,prefix:string):Promise<{path:string;content:Buffer}[]> {
  const result:{path:string;content:Buffer}[]=[];
  for(const entry of await readdir(directory,{withFileTypes:true})){
@@ -67,7 +67,7 @@ async function install(sandbox:Sandbox){
  await currentRelease();
  const env:Record<string,string>={NODE_ENV:'production',HOST:'0.0.0.0',PORT:'3000',APP_BASE_URL:origin,DINGBELL_DATA_DIR:'/data',DINGBELL_MIGRATIONS_DIR:folder+'/migrations',DINGBELL_ASSETS_DIR:folder+'/unused-assets',DINGBELL_GATEWAY_SECRET:secret,DINGBELL_EXECUTION_TARGET:'vercel',DINGBELL_BUILD_ID:build};
  for(const key of environmentKeys)if(process.env[key])env[key]=process.env[key]!;
- if(process.env.NVAPI_KEY)env.NVAPI_KEY=process.env.NVAPI_KEY;
+ 
  await sandbox.runCommand({cmd:'node',args:[folder+'/server/server.mjs'],cwd:folder,env,detached:true});
 }
 async function openBackend(){

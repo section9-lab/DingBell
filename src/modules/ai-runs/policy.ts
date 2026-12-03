@@ -1,28 +1,24 @@
 import type {AiExecution} from './storage.ts';
 import type {AiModelConfig} from './finance.ts';
 import {SUPPORT_REPLY_V2,SUPPORT_REPLY_V3,isSupportKnowledgePromptVersion} from '../../shared/ai-versions.ts';
-export const SUPPORT_MODEL='nvidia/nemotron-3.5-super-vl-120b-a12b';
-export const SUPPORT_PROVIDER='dingbell-support';
-export const SUPPORT_BASE_URL='https://integrate.api.nvidia.com/v1';
+import {findChatModel} from '../../../packages/agent-runtime/catalog.ts';
 /**
- * Nemotron 3.5 Super VL is not yet present in the bundled @earendil-works/pi-ai
- * nvidia catalog. We borrow the catalog entry of the nearest sibling
- * (nemotron-3-super-120b-a12b) as a type-safe template and override only its id
- * and display name, so contextWindow / compat / cost stay accurate.
+ * Every provider/model/base URL/context window comes from the bundled pi-ai catalog.
+ * DingBell no longer pins its own model id: the deployment names a provider and a
+ * model, and this rejects anything the catalog does not know.
  */
-export const SUPPORT_MODEL_TEMPLATE_ID='nvidia/nemotron-3-super-120b-a12b';
-export function validateSupportModel(c:AiModelConfig,contextWindow:number,promptVersion='support-v1'){
+export function validateSupportModel(c:AiModelConfig,promptVersion='support-v1'){
+ const versionOk=c.promptVersion===promptVersion||(promptVersion==='support-v1'&&isSupportKnowledgePromptVersion(c.promptVersion));
  if(c.provider==='openai-compatible'){
-  if(!c.connection||c.modelConfigVersion!=='company-model-v1'||c.maxInputTokens<16384||c.maxOutputTokens<1||c.maxOutputTokens>2048
-    ||(c.promptVersion!==promptVersion&&!(promptVersion==='support-v1'&&isSupportKnowledgePromptVersion(c.promptVersion)))) throw new Error('SUPPORT_CONFIG_UNSUPPORTED');
+  if(!c.connection||c.modelConfigVersion!=='company-model-v1'||c.maxInputTokens<16384||c.maxOutputTokens<1||c.maxOutputTokens>2048||!versionOk) throw new Error('SUPPORT_CONFIG_UNSUPPORTED');
   return;
  }
- if(c.provider!=='nvidia'||c.model!==SUPPORT_MODEL||c.modelConfigVersion!=='support-v1'||(c.promptVersion!==promptVersion&&!(promptVersion==='support-v1'&&isSupportKnowledgePromptVersion(c.promptVersion)))
-  ||c.maxInputTokens<contextWindow||c.maxOutputTokens<1||c.maxOutputTokens>2048)throw new Error('SUPPORT_CONFIG_UNSUPPORTED');
+ const model=findChatModel(c.provider,c.model)?.model;
+ if(!model||c.modelConfigVersion!=='support-v1'||!versionOk||c.maxInputTokens<model.contextWindow||c.maxOutputTokens<1||c.maxOutputTokens>2048)throw new Error('SUPPORT_CONFIG_UNSUPPORTED');
 }
-export function validateSupportConfig(run:AiExecution,contextWindow:number){
+export function validateSupportConfig(run:AiExecution){
  const intake=run.payload.run.schemaVersion===2;
- validateSupportModel(run.config.model,contextWindow,intake?'intake-v1':'support-v1');
+ validateSupportModel(run.config.model,intake?'intake-v1':'support-v1');
  if(intake&&run.config.maxGenerations!==1)throw new Error('SUPPORT_CONFIG_UNSUPPORTED');
  if(run.agent!=='Support'||run.instanceId!==`ai-support:${run.id}`||run.dispatchKey!==run.id)throw new Error('SUPPORT_CONFIG_UNSUPPORTED');
 }

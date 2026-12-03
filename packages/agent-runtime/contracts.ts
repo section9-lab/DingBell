@@ -2,7 +2,7 @@ export type AgentKind = 'support';
 export interface AgentTool { name: string; description: string; parameters: Record<string, unknown>; timeoutMs: number }
 export interface AgentDefinition {
   uid: string; kind: AgentKind; requestId: string; acceptedAt: string; input: string; instructions: string;
-  modelId: string; maxOutputTokens: number; tools: AgentTool[];
+  modelId: string; /** pi-ai provider id; older definitions may omit it and are resolved by model id. */ provider?: string; maxOutputTokens: number; tools: AgentTool[];
   modelConnection?: { baseUrl: string; contextWindow: number; cost: { input:number;output:number;cacheRead:number;cacheWrite:number } };
 }
 export interface AgentReceipt { submissionId: string; uid: string; acceptedAt: string }

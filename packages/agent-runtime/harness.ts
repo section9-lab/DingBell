@@ -1,27 +1,44 @@
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context';
-import { nvidiaProvider } from '@earendil-works/pi-ai/providers/nvidia';
-import { createModels } from '@earendil-works/pi-ai/models';
+import { createModels, createProvider } from '@earendil-works/pi-ai/models';
+import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
+import type { Model } from '@earendil-works/pi-ai';
 import { AssistantEntry, createRegistry, defineTool, Harness, type EntryRecord, type HarnessOptions, type Storage, type SubmissionId } from '@earendil-works/pi-durable';
 import type { AgentAuthority, AgentDefinition, AgentLoop, AgentLoopStep, AgentResult } from './contracts.ts';
-import { legacyNemotron } from './model.ts';
+import { findChatModel } from './catalog.ts';
 
 export { context };
 export { ROOT_CONVERSATION_ID } from '@earendil-works/pi-durable';
 export const providerId = 'dingbell-controlled';
+
+/** A company-configured OpenAI-compatible gateway: the only model we construct locally. */
+function customModel(definition: AgentDefinition): Model<'openai-completions'> {
+  const connection = definition.modelConnection!;
+  return {
+    id: definition.modelId, name: definition.modelId, api: 'openai-completions', provider: providerId,
+    baseUrl: connection.baseUrl, headers: {}, reasoning: false, input: ['text'],
+    cost: connection.cost, contextWindow: connection.contextWindow, maxTokens: definition.maxOutputTokens,
+    compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, supportsLongCacheRetention: false, supportsStrictMode: false, maxTokensField: 'max_tokens' },
+  };
+}
+
 export async function openAgent(storage: Storage, definition: AgentDefinition, authority: AgentAuthority, onWake?: HarnessOptions['onWake']): Promise<Harness> {
-  const base = nvidiaProvider(), custom = definition.modelConnection;
-  const original = custom ? { ...legacyNemotron, id: definition.modelId, name: definition.modelId, baseUrl: custom.baseUrl,
-    headers: undefined, reasoning: false, cost: custom.cost, contextWindow: custom.contextWindow, maxTokens: definition.maxOutputTokens }
-    : base.getModels().find(model => model.id === definition.modelId) ?? (definition.modelId === legacyNemotron.id ? legacyNemotron : undefined);
-  if (!original || (!custom && original.baseUrl !== 'https://integrate.api.nvidia.com/v1')) throw new Error('AGENT_MODEL_UNSUPPORTED');
+  const custom = definition.modelConnection;
+  const match = custom ? undefined : findChatModel(definition.provider, definition.modelId);
+  const original = custom ? customModel(definition) : match?.model;
+  if (!original) throw new Error('AGENT_MODEL_UNSUPPORTED');
+  const upstream = match?.provider ?? createProvider({
+    id: providerId, name: 'Company gateway', baseUrl: custom!.baseUrl, headers: {},
+    auth: { apiKey: { name: 'Company gateway key', async resolve() { return { auth: { apiKey: await authority.apiKey(definition.uid) }, source: 'company' }; } } },
+    models: [original], api: openAICompletionsApi(),
+  });
   const model = { ...original, provider: providerId };
   const models = createModels();
-  models.setProvider({ ...base, id: providerId, getModels: () => [model],
+  models.setProvider({ ...upstream, id: providerId, getModels: () => [model],
     auth: { apiKey: { name: 'Deployment provider secret', async resolve() { return { auth: { apiKey: await authority.apiKey(definition.uid) }, source: 'deployment' }; } } },
     stream() { throw new Error('AGENT_STREAM_UNSUPPORTED'); },
     streamSimple(selected, transcript, options) {
       if (selected.id !== model.id || selected.provider !== providerId || selected.baseUrl !== original.baseUrl) throw new Error('AGENT_MODEL_UNSUPPORTED');
-      return base.streamSimple(model, transcript, { ...options, maxRetries: 0, maxTokens: definition.maxOutputTokens,
+      return upstream.streamSimple(model, transcript, { ...options, maxRetries: 0, maxTokens: definition.maxOutputTokens,
         timeoutMs: 45_000, temperature: 1,
         samplingParams: { tool_choice: definition.tools.length ? 'auto' : 'none', parallel_tool_calls: false, ...(custom ? {} : { chat_template_kwargs: { enable_thinking: false } }) },
         fetch: async (input, init) => {

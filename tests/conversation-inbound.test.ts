@@ -93,7 +93,7 @@ test('inbound receipt survives projection failure and restart, and its transacti
 test('replacement input cannot rotate an unclosed execution ledger or reuse an unrelated message',{timeout:30000},async t=>{
  const f=await conversationControlFixture(undefined,{});t.after(f.close);const policyId=await policy(f),messageId=await append(f),runId=crypto.randomUUID();
  assert.equal((await f.call('ai-start',{request:{runId,expectedVersion:0,messageId,policyId,stage:'presale',language:'ru'}})).body.outcome,'accepted');
- const config={maxGenerations:2,model:{provider:'nvidia',model:'nvidia/nemotron-3-super-120b-a12b',modelConfigVersion:'synthetic',promptVersion:'synthetic',maxInputTokens:262144,maxOutputTokens:2048,
+ const config={maxGenerations:2,model:{provider:'nvidia',model:'nvidia/nemotron-3.5-super-vl-120b-a12b',modelConfigVersion:'synthetic',promptVersion:'synthetic',maxInputTokens:1048576,maxOutputTokens:2048,
   pricing:{version:'synthetic',currency:'USD',inputMicrosPerMillion:1000000,outputMicrosPerMillion:1000000,cacheReadMicrosPerMillion:1000000,cacheWriteMicrosPerMillion:1000000}}};
  assert.equal((await reserveAiExecution(f.db,async(scope,id)=>(await f.call('ai-read',{runId:id},scope)).body,f.scope,runId,config)).outcome,'reserved');
  const nextId=await append(f);assert.equal((await receive(f,nextId)).state.version,2);const request={runId:crypto.randomUUID(),expectedVersion:2,messageId:nextId,policyId,stage:'presale',language:'ru'};

@@ -7,7 +7,7 @@ import {isOutboundPromptVersion} from '../../shared/ai-versions.ts';
 import type {SupportInspection} from './ledger.ts';
 import type {AiKnowledgeBindings} from './knowledge.ts';
 import type {CompanyModelBindings} from '../company-model/security.ts';
-export interface SupportBindings extends ControlBindings,AiKnowledgeBindings,CompanyModelBindings {NVAPI_KEY?:string;AI_RECEPTION_CONFIG_JSON?:string;AGENT_RUNTIME?:import('../../platform/agents/bindings.ts').PortableAgents}
+export interface SupportBindings extends ControlBindings,AiKnowledgeBindings,CompanyModelBindings {AI_RECEPTION_CONFIG_JSON?:string;AGENT_RUNTIME?:import('../../platform/agents/bindings.ts').PortableAgents}
 export interface SupportRuntime {
  lookup(run:AiExecution):Promise<{uid?:string}|null>;prepare(run:AiExecution):Promise<void>;inspect(run:AiExecution):Promise<SupportInspection|null>;
  dispatch(run:AiExecution):Promise<AiReceipt>;read(run:AiExecution):Promise<'completed'|'failed'|'aborted'|'pending'>;close(run:AiExecution):Promise<void>;activity?(run:AiExecution):Promise<import('../../../packages/agent-runtime/contracts.ts').AgentLoop|null>;

@@ -7,7 +7,7 @@ import {conversationControlFixture} from './fixtures/conversation-control.ts';
 import {createPolicy,changePolicy} from '../src/modules/reply-policies/storage.ts';
 import {readAiExecution,reserveAiExecution,closeAiExecution} from '../src/modules/ai-runs/storage.ts';
 
-const config={maxGenerations:2,model:{provider:'nvidia',model:'nvidia/nemotron-3.5-super-vl-120b-a12b',modelConfigVersion:'support-v1',promptVersion:'support-v1',maxInputTokens:262144,maxOutputTokens:2048,
+const config={maxGenerations:2,model:{provider:'nvidia',model:'nvidia/nemotron-3.5-super-vl-120b-a12b',modelConfigVersion:'support-v1',promptVersion:'support-v1',maxInputTokens:1048576,maxOutputTokens:2048,
  pricing:{version:'synthetic',currency:'USD',inputMicrosPerMillion:1000000,outputMicrosPerMillion:1000000,cacheReadMicrosPerMillion:1000000,cacheWriteMicrosPerMillion:1000000}}};
 async function fixture(){
  const f=await conversationControlFixture(undefined,{}),actor={...f.actor(),expectedMemberId:'owner-member'},policyId=crypto.randomUUID();
@@ -19,7 +19,7 @@ async function fixture(){
   const rpc=async(op:string,name:string,scope:any,extra:any)=>{calls.push(op);const result=await f.call(op,{...extra,name},scope);if(result.status!==200)throw new Error('synthetic RPC failed');
    if(op==='ai-reception-resume'&&loseResponse){loseResponse=false;throw new Error('synthetic lost acknowledgement');}
    if(op==='ai-reception-read'&&afterRead){const hook=afterRead;afterRead=undefined;await hook();}return result.body;};
-  const env={DB:f.db,APP_BASE_URL:'https://reception.example.invalid',BETTER_AUTH_SECRET:'synthetic-reception-auth-secret-at-least-thirty-two',NVAPI_KEY:'synthetic-only',AI_RECEPTION_CONFIG_JSON:JSON.stringify(config),AGENT_RUNTIME:{} as any,
+  const env={DB:f.db,APP_BASE_URL:'https://reception.example.invalid',BETTER_AUTH_SECRET:'synthetic-reception-auth-secret-at-least-thirty-two',NVIDIA_API_KEY:'synthetic-only',AI_RECEPTION_CONFIG_JSON:JSON.stringify(config),AGENT_RUNTIME:{} as any,
    CONVERSATION_CONTROLLER:{idFromName:(id:string)=>id,get:(name:string)=>({readAiReception:(scope:any,actor:any,commandId?:string)=>rpc('ai-reception-read',name,scope,{actor,commandId}),resumeAiReception:(scope:any,actor:any,request:any)=>rpc('ai-reception-resume',name,scope,{actor,request})})} as any};
   const password='synthetic-test-password',hash=await hashPassword(password),cookies:Record<string,string>={};
   for(const user of ['owner','staff']){
@@ -41,7 +41,7 @@ test('public resumption waits for new input, derives its prior run and never spe
  const f=await fixture();t.after(f.close);const before=await f.request();assert.equal(before.status,200);assert.equal((await before.json() as any).waiting,null);
  const response=await f.request('/ai-resumptions',f.command);assert.equal(response.status,200,await response.clone().text());assert.equal(response.headers.get('cache-control'),'no-store');const data=await response.json() as any;
  assert.equal(data.resumption.commandId,f.command.commandId);assert.equal(data.resumption.expectedVersion,0);assert.equal(data.resumption.appliedVersion,1);assert.equal(data.waiting.afterSequence,0);assert.equal(data.control.reception,'ai');
- assert.equal(JSON.stringify(data).includes('previousRunId'),false);assert.equal(JSON.stringify(data).includes(f.env.NVAPI_KEY),false);
+ assert.equal(JSON.stringify(data).includes('previousRunId'),false);assert.equal(JSON.stringify(data).includes(f.env.NVIDIA_API_KEY),false);
  assert.equal(await f.db.prepare('SELECT count(*) n FROM ai_execution').first('n'),0);assert.equal(f.providerRequests.length,0);
  f.env.AI_RECEPTION_CONFIG_JSON='invalid';
  assert.deepEqual((await(await f.request('/ai-resumptions',f.command)).json() as any).resumption,data.resumption);
@@ -98,9 +98,9 @@ test('business timeline distinguishes source content, AI evidence, outbound inte
  const f=await fixture();t.after(f.close);const now=Date.now(),messageId='timeline-source',runId=crypto.randomUUID();await f.db.prepare("INSERT INTO message(id,organization_id,store_id,conversation_id,platform_message_id,sender_type,direction,content,is_image,is_read,event_at,received_at,ingest_mode) VALUES(?,'org','store','conv','source-platform','Customer','inbound','[\"Вопрос покупателя\"]',0,0,?,?,'incremental')").bind(messageId,now,now).run();assert.equal((await f.call('ai-start',{request:{runId,expectedVersion:0,messageId,policyId:f.policyId,stage:'presale',language:'ru'}})).body.outcome,'accepted');const reader=async(scope:any,id:string)=>(await f.call('ai-read',{runId:id},scope)).body;assert.equal((await reserveAiExecution(f.db,reader,f.scope,runId,config)).outcome,'reserved');const documentId=crypto.randomUUID(),chunkId='a'.repeat(64);assert.equal((await f.call('ai-handoff',{runId,input:{schemaVersion:2,reason:'customer_request',neededInformation:[]}})).body.outcome,'accepted');assert.equal((await f.call('execute',{command:{commandId:crypto.randomUUID(),expectedVersion:2,action:'claim'}})).body.outcome,'accepted');const intentId=crypto.randomUUID();await f.db.prepare("INSERT INTO send_intent(controller_id,organization_id,store_id,conversation_id,id,schema_version,command_id,actor_user_id,actor_member_id,ai_run_id,body,body_hash,platform_thread_id,credential_version,control_epoch,state,revision,created_at,updated_at,due_at,last_error,projected_at) SELECT control.controller_id,'org','store','conv',?,1,?,'owner','owner-member',NULL,'Отправленный ответ',?,conversation.platform_thread_id,store.credential_version,control.control_epoch,'sent',1,?,?,NULL,NULL,? FROM conversation_control control JOIN conversation ON conversation.id=control.conversation_id JOIN store ON store.id=control.store_id WHERE control.conversation_id='conv'").bind(intentId,intentId,'d'.repeat(64),now+2,now+3,now+3).run();await f.db.prepare("INSERT INTO send_attempt(controller_id,organization_id,store_id,conversation_id,id,intent_id,revision,state,started_at,deadline_at,finished_at,http_status,provider_result,error_code,projected_at) SELECT controller_id,organization_id,store_id,conversation_id,?,?,1,'sent',?,?,?,?, 'success',NULL,? FROM send_intent WHERE id=?").bind(`${intentId}:1`,intentId,now+2,now+5002,now+3,200,now+3,intentId).run();await f.db.prepare("UPDATE send_intent SET state='sent',revision=revision+1,updated_at=?,due_at=NULL,last_error=NULL,projected_at=? WHERE id=?").bind(now+3,now+3,intentId).run();const handoffRuns=await(await f.companyRequest('/conversation-activities?aiResult=handoff')).json() as any;assert.deepEqual(handoffRuns.entries.map((entry:any)=>entry.event.action),['request_handoff']);assert.equal(handoffRuns.entries[0].event.aiRun.result,'handoff');await error(await f.companyRequest('/conversation-activities?aiResult=invented'),400,'INVALID_REQUEST');
 });
 test('configuration gates block new public resumption',{timeout:30000},async t=>{
- const f=await fixture();t.after(f.close);f.env.NVAPI_KEY='';await error(await f.request('/ai-resumptions',f.command),403,'AI_DISABLED');
+ const f=await fixture();t.after(f.close);f.env.NVIDIA_API_KEY='';await error(await f.request('/ai-resumptions',f.command),403,'AI_DISABLED');
  assert.equal((await f.call('read')).body.view.state.version,0);assert.equal(f.calls.filter(x=>x==='ai-reception-resume').length,0);
- f.env.NVAPI_KEY='synthetic-only';
+ f.env.NVIDIA_API_KEY='synthetic-only';
  const response=await f.request('/ai-resumptions',f.command);assert.equal(response.status,200,await response.clone().text());
  assert.equal(f.calls.filter(x=>x==='ai-reception-resume').length,1);
 });

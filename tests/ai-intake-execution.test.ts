@@ -10,7 +10,7 @@ const deploymentConfig = {
   maxGenerations: 6,
   model: {
     provider: 'nvidia', model: 'nvidia/nemotron-3.5-super-vl-120b-a12b', modelConfigVersion: 'support-v1',
-    promptVersion: 'support-reply-v2', maxInputTokens: 262144, maxOutputTokens: 2048,
+    promptVersion: 'support-reply-v2', maxInputTokens: 1048576, maxOutputTokens: 2048,
     pricing: { version: 'synthetic', currency: 'USD', inputMicrosPerMillion: 1_000_000, outputMicrosPerMillion: 1_000_000,
       cacheReadMicrosPerMillion: 1_000_000, cacheWriteMicrosPerMillion: 1_000_000 },
   },
@@ -32,7 +32,7 @@ test('a queued intake run reserves an execution and reaches the runtime', { time
   const controller = { readAiWork: async (scope: any, runId: string) => (await f.call('ai-work-read', { runId }, scope)).body } as any;
   const env = {
     DB: f.db,
-    NVAPI_KEY: 'synthetic-only',
+    NVIDIA_API_KEY: 'synthetic-only',
     AGENT_RUNTIME: {} as any,
     AI_RECEPTION_CONFIG_JSON: JSON.stringify(deploymentConfig),
     AI_OUTBOUND_ENABLED: 'true',

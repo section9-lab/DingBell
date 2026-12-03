@@ -2,7 +2,7 @@ import * as v from 'valibot';
 
 /** Frozen model execution configuration for one AI run. */
 export interface AiModelConfig {
-  provider:'nvidia'|'openai-compatible';model:string;
+  provider:string;model:string;
   connection?:{companyId:string;revision:number;baseUrl:string};modelConfigVersion:string;promptVersion:string;
   // Conservative total of input + cacheRead + cacheWrite; not an SDK input limit.
   maxInputTokens:number;maxOutputTokens:number;
@@ -15,7 +15,7 @@ const nonnegative=v.pipe(v.number(),v.integer(),v.minValue(0),v.maxValue(Number.
 const positive=v.pipe(nonnegative,v.minValue(1));
 const label=v.pipe(v.string(),v.minLength(1),v.maxLength(256),v.check(value=>value===value.trim()&&value.isWellFormed()&&!/[\u0000-\u001f\u007f]/.test(value)));
 const configSchema=v.strictObject({
-  provider:v.picklist(['nvidia','openai-compatible']),model:label,
+  provider:v.pipe(v.string(),v.minLength(1),v.maxLength(64),v.regex(/^[a-z0-9][a-z0-9-]*$/)),model:label,
   connection:v.optional(v.strictObject({companyId:label,revision:positive,baseUrl:v.pipe(v.string(),v.maxLength(2048),v.url())})),modelConfigVersion:label,promptVersion:label,maxInputTokens:positive,maxOutputTokens:positive,
   pricing:v.strictObject({version:label,currency:v.literal('USD'),inputMicrosPerMillion:nonnegative,outputMicrosPerMillion:nonnegative,cacheReadMicrosPerMillion:nonnegative,cacheWriteMicrosPerMillion:nonnegative}),
 });

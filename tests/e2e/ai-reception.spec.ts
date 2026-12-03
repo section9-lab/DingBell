@@ -3,7 +3,7 @@ import * as v from 'valibot';
 import {aiReceptionSchema} from '../../src/shared/ai-reception.ts';
 import {startLocalApplication} from '../fixtures/web-identity/local-app.ts';
 
-const aiConfiguration=JSON.stringify({maxGenerations:2,model:{provider:'nvidia',model:'nvidia/nemotron-3-super-120b-a12b',modelConfigVersion:'support-v1',promptVersion:'support-v1',maxInputTokens:262144,maxOutputTokens:2048,
+const aiConfiguration=JSON.stringify({maxGenerations:2,model:{provider:'nvidia',model:'nvidia/nemotron-3.5-super-vl-120b-a12b',modelConfigVersion:'support-v1',promptVersion:'support-v1',maxInputTokens:1048576,maxOutputTokens:2048,
  pricing:{version:'synthetic-only',currency:'USD',inputMicrosPerMillion:1000000,outputMicrosPerMillion:1000000,cacheReadMicrosPerMillion:1000000,cacheWriteMicrosPerMillion:1000000}}});
 test('authenticated Worker HTTP resumes only waiting and retains original receipts after takeover',async({page})=>{
  const app=await startLocalApplication(true,{mail:true,team:'roles',stores:'configured',control:true,aiReception:true,aiConfiguration});

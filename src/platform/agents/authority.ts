@@ -6,12 +6,12 @@ import { toJsonSchema } from '@valibot/to-json-schema';
 import type { ApplicationEnv } from '../../http.ts';
 import type { AgentAuthority, AgentDefinition, AgentDriver, AgentKind, AgentReceipt } from '../../../packages/agent-runtime/contracts.ts';
 import { SupportLedger, type SupportSql } from '../../modules/ai-runs/ledger.ts';
-import { aiFetch, NVIDIA_ENDPOINT } from '../../modules/ai-runs/transport.ts';
+import { aiFetch } from '../../modules/ai-runs/transport.ts';
 import { readAiExecution, bindAiExecutionReceipt, claimAiGeneration, settleAiGeneration, closeAiExecution } from '../../modules/ai-runs/storage.ts';
 import { aiRunReader, matchingSupport } from '../../modules/ai-runs/execution.ts';
 import type { ControlScope } from '../../modules/conversations/control-types.ts';
-import { legacyNemotron } from '../../../packages/agent-runtime/model.ts';
 import { validateSupportConfig } from '../../modules/ai-runs/policy.ts';
+import { findChatModel, resolveProviderKey } from '../../../packages/agent-runtime/catalog.ts';
 import { supportInstructions, intakeInstructions } from '../../modules/ai-runs/policy.ts';
 import { getConversationController } from '../../modules/conversations/control-bindings.ts';
 import { createHandoffTool } from '../../modules/conversations/handoff-tool.ts';
@@ -72,13 +72,13 @@ export class BusinessAgentAuthority implements AgentAuthority {
     if (JSON.stringify(await aiRunReader(env)(scope,id)) !== JSON.stringify(run.payload.run)) throw new Error('AGENT_AUTHORITY_REVOKED');
     const existing = this.lookup(kind,id), uid = existing?.uid ?? await this.driver.create();
     const config = run.config.model;
-    validateSupportConfig(run,legacyNemotron.contextWindow);
+    validateSupportConfig(run);
     const work = run.payload.run;
     const tools = this.tools(id, work, config.promptVersion);
     const definition: AgentDefinition = { uid, kind, requestId: id, acceptedAt: existing ? JSON.parse(this.row(uid).definition).acceptedAt as string : new Date().toISOString(),
       input: JSON.stringify(run.modelInput),
       instructions: (work.schemaVersion === 2 ? intakeInstructions : supportInstructions)(config.promptVersion),
-      modelId: config.model, maxOutputTokens: config.maxOutputTokens,
+      modelId: config.model, provider: config.provider, maxOutputTokens: config.maxOutputTokens,
       tools: tools.map(tool => ({ name: tool.name, description: tool.description, parameters: toolSchema(tool.input), timeoutMs: tool.timeoutMs })) };
     if(config.provider==='openai-compatible'){
       if(config.connection?.companyId!==scope.organizationId)throw new Error('AGENT_MODEL_SCOPE_MISMATCH');
@@ -156,14 +156,21 @@ export class BusinessAgentAuthority implements AgentAuthority {
   }
   async provider(uid: string, input: string, init: { body: string; headers: Record<string,string> }, signal?: AbortSignal): Promise<Response> {
     const row = this.row(uid), definition = await this.describe(uid), body = JSON.parse(init.body) as Record<string,unknown>;
-    let key=this.env.NVAPI_KEY,endpoint=NVIDIA_ENDPOINT,providerHeaders:Record<string,string>={};
     const support=this.support(row.run_id).inspect();if(!support)throw new Error('AGENT_AUTHORITY_UNAVAILABLE');
-    if(support.run.config.model.provider==='openai-compatible'){
-      const config=support.run.config.model;
+    const config=support.run.config.model;
+    let key:string|undefined,endpoint:string,providerHeaders:Record<string,string>={};
+    if(config.provider==='openai-compatible'){
       if(definition.modelConnection?.baseUrl!==config.connection?.baseUrl||definition.modelId!==config.model
         ||new TextEncoder().encode(init.body).length+4096>config.maxInputTokens)throw new Error('AGENT_MODEL_UNSUPPORTED');
       const connection=await frozenCompanyProvider(this.env,config,support.run.payload.run.scope.organizationId,support.run.payload.run.scope.conversationId);
       key=connection.apiKey;endpoint=connection.endpoint;providerHeaders=connection.headers;
+    } else {
+      // Provider, base URL and key all come from the bundled pi-ai catalog.
+      const match=findChatModel(config.provider,config.model);
+      if(!match||definition.modelId!==config.model)throw new Error('AGENT_MODEL_UNSUPPORTED');
+      endpoint=`${match.model.baseUrl.replace(/\/$/,'')}/chat/completions`;
+      key=await resolveProviderKey(match.provider,this.env as unknown as Record<string,unknown>,signal??AbortSignal.timeout(5000));
+      providerHeaders={};
     }
     if (!key?.trim() || input !== endpoint || body.model !== definition.modelId || body.stream !== true || (body.max_tokens ?? body.max_completion_tokens) !== definition.maxOutputTokens) throw new Error('AGENT_PROVIDER_REJECTED');
     if (!Array.isArray(body.messages)) throw new Error('AGENT_INPUT_REJECTED');

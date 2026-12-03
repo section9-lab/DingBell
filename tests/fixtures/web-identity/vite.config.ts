@@ -34,7 +34,7 @@ const config = createApplicationConfig(command, {
       STORE_CREDENTIAL_KEYS: process.env.DINGBELL_WEB_STORE_KEYS ?? '',
       STORE_CREDENTIAL_ACTIVE_KEY: process.env.DINGBELL_WEB_STORE_KEYS ? 'v1' : '',
       OUTBOUND_ENABLED: process.env.DINGBELL_TEST_REPLIES === 'true' ? 'true' : 'false',
-      NVAPI_KEY: process.env.DINGBELL_TEST_AI_RECEPTION ? 'synthetic-never-real' : '',
+      NVIDIA_API_KEY: process.env.DINGBELL_TEST_AI_RECEPTION ? 'synthetic-never-real' : '',
       AI_RECEPTION_CONFIG_JSON: process.env.DINGBELL_TEST_AI_CONFIG ?? '',
     };
   },

@@ -2,7 +2,6 @@ import { createParser } from 'eventsource-parser';
 import type { AiUsage } from './finance.ts';
 export interface AiTransportEvidence { usage:AiUsage|null; usageReported:boolean; output:string; finishReason:string|null; tools:boolean; complete:boolean }
 export interface AiTransportGate { claim():Promise<boolean>; spend():void; record(evidence:AiTransportEvidence):void|Promise<void> }
-export const NVIDIA_ENDPOINT='https://integrate.api.nvidia.com/v1/chat/completions';
 const maximum=1_048_576;
 const integer=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0;
 function reported(value:unknown):AiUsage|null {
@@ -17,14 +16,14 @@ function reported(value:unknown):AiUsage|null {
 }
 // Buffer only this bounded one-shot AI response. The unchanged SSE bytes still go
 // through the official SDK; the side record distinguishes reported usage from its defaults.
-export function aiFetch(gate:AiTransportGate,send:typeof fetch=fetch,options:{allowedTool?:string;allowedTools?:readonly string[];endpoint?:string}={}):typeof fetch {
+export function aiFetch(gate:AiTransportGate,send:typeof fetch=fetch,options:{allowedTool?:string;allowedTools?:readonly string[];endpoint:string}):typeof fetch {
   const allowed=options.allowedTools?[...options.allowedTools]:options.allowedTool?[options.allowedTool]:[];
   return async(input,init)=>{
     const url=typeof input==='string'?input:input instanceof URL?input.href:input.url;
     const method=(init?.method??(input instanceof Request?input.method:'GET')).toUpperCase();
     const parent=init?.signal??(input instanceof Request?input.signal:undefined);
     parent?.throwIfAborted();
-    if(url!==(options.endpoint??NVIDIA_ENDPOINT)||method!=='POST')throw new Error('AI_REQUEST_REJECTED');
+    if(url!==options.endpoint||method!=='POST')throw new Error('AI_REQUEST_REJECTED');
     gate.spend();
     if(!await gate.claim())throw new Error('AI_REQUEST_UNAVAILABLE');
     const signal=parent?AbortSignal.any([parent,AbortSignal.timeout(45_000)]):AbortSignal.timeout(45_000);

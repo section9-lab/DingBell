@@ -9,6 +9,16 @@ import { modelAccessToken } from './oauth.ts';
 import { providerRequestHeaders } from './providers.ts';
 import type { AiModelConfig } from '../ai-runs/finance.ts';
 import * as v from 'valibot';
+import { findChatModel, resolveProviderKey } from '../../../packages/agent-runtime/catalog.ts';
+
+/** A deployment model needs the provider key that its own pi-ai auth expects. */
+async function providerKeyPresent(env: SupportBindings, provider: string, model: string) {
+  if (provider === 'openai-compatible') return true;
+  const match = findChatModel(provider, model);
+  if (!match) return false;
+  const key = await resolveProviderKey(match.provider, env as unknown as Record<string, unknown>, AbortSignal.timeout(5_000));
+  return !!key;
+}
 
 // A saved company connection overrides deployment defaults. A connection without reviewed
 // execution parameters runs with the default token envelope and zero recorded cost, so AI
@@ -20,7 +30,11 @@ const defaultExecution={
 export async function resolveSupportConfiguration(env:SupportBindings,companyId:string){
   const row=env.DB?await readCompanyModel(env.DB,companyId):null;
   if(!row){
-    try{return env.NVAPI_KEY?.trim()&&env.AI_RECEPTION_CONFIG_JSON&&env.AI_RECEPTION_CONFIG_JSON.length<=32768?parseSupportConfiguration(JSON.parse(env.AI_RECEPTION_CONFIG_JSON)):null;}catch{return null;}
+    try{
+      if(!env.AI_RECEPTION_CONFIG_JSON||env.AI_RECEPTION_CONFIG_JSON.length>32768)return null;
+      const config=parseSupportConfiguration(JSON.parse(env.AI_RECEPTION_CONFIG_JSON));
+      return await providerKeyPresent(env,config.config.model.provider,config.config.model.model)?config:null;
+    }catch{return null;}
   }
   if(!env.AGENT_RUNTIME||!credentialConfig(env)||modelBaseUrl(row.baseUrl,env)!==row.baseUrl)return null;
   try{
@@ -35,7 +49,14 @@ export async function resolveSupportConfiguration(env:SupportBindings,companyId:
 }
 export async function companySupportConfigurationView(env:SupportBindings,companyId:string){
   const row=env.DB?await readCompanyModel(env.DB,companyId):null;
-  if(!row)return supportConfigurationView(env);
+  if(!row){
+    // Deployment defaults: configuration presence plus the provider key that pi-ai resolves.
+    const cost=await resolveSupportConfiguration(env,companyId),view=supportConfigurationView(env);
+    const modelConfigured=view.modelConfigured&&!!cost;
+    return {...view,modelConfigured,enabled:modelConfigured&&view.enabled,pricesConfigured:!!cost,
+      model:cost?cost.config.model.model:null,maxGenerations:cost?.config.maxGenerations??null,
+      perGenerationMicros:cost?.per??null,runReservationMicros:cost?.total??null};
+  }
   const cost=await resolveSupportConfiguration(env,companyId);
   const modelConfigured=!!env.AGENT_RUNTIME&&!!env.CONVERSATION_CONTROLLER&&!!credentialConfig(env)&&modelBaseUrl(row.baseUrl,env)===row.baseUrl;
   const enabled=modelConfigured&&!!cost&&(!isOutboundPromptVersion(cost.config.model.promptVersion)||env.AI_OUTBOUND_ENABLED==='true'&&env.OUTBOUND_ENABLED==='true');

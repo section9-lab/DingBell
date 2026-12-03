@@ -132,7 +132,7 @@ test('a new input is queued for AI by the delivery consumer before any model run
   f.db.prepare("INSERT INTO message(id,organization_id,store_id,conversation_id,platform_message_id,sender_type,direction,content,is_image,is_read,event_at,received_at,ingest_mode) VALUES(?,'org','store','conv',?,'Customer','inbound','[\"Вопрос\"]',0,0,?,?,'incremental')").bind(id,id,now,now),
   f.db.prepare("INSERT INTO ingest_event(id,organization_id,store_id,conversation_id,message_id,state,live_observed_at,trace_id,created_at) VALUES(?,'org','store','conv',?,'pending',?,'synthetic',?)").bind(id,id,now,now),
  ]);
- const env={...f.env(),NVAPI_KEY:undefined,AI_RECEPTION_CONFIG_JSON:undefined};await deliverInboundEvents(env);
+ const env={...f.env(),NVIDIA_API_KEY:undefined,AI_RECEPTION_CONFIG_JSON:undefined};await deliverInboundEvents(env);
  const state=(await f.call('read')).body.view.state;assert.equal(state.reception,'ai');assert.equal(state.workStatus,'needs_reply');assert.equal(await f.db.prepare('SELECT count(*) n FROM ai_execution').first('n'),0);assert.equal((await m.claimAiDispatches(f.db,Date.now()+60001)).length,1);
 });
 

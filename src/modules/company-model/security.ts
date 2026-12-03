@@ -5,7 +5,7 @@ export interface CompanyModelBindings extends CredentialBindings { AI_MODEL_ALLO
 // user-supplied hosts or allow redirects with provider credentials attached.
 // The bundled Pi catalog contributes its own hosts so every provider shipped with the
 // runtime is selectable without maintaining a second hand-written list.
-const staticTrusted=new Set(['api.openai.com','integrate.api.nvidia.com','api.deepseek.com','dashscope.aliyuncs.com','dashscope-intl.aliyuncs.com',
+const staticTrusted=new Set(['api.openai.com','api.deepseek.com','dashscope.aliyuncs.com','dashscope-intl.aliyuncs.com',
   'openrouter.ai','api.moonshot.cn','api.moonshot.ai','api.siliconflow.cn','api.siliconflow.com','open.bigmodel.cn','api.z.ai']);
 let trustedHosts:ReadonlySet<string>|undefined;
 function trusted(){return trustedHosts??=new Set([...staticTrusted,...providerHosts()]);}
