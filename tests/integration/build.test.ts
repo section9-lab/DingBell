@@ -11,6 +11,20 @@ const probeMarkers = ['SUPPORT_TRANSPORT_BOUND', 'DINGBELL_SUPPORT_TOKEN', 'supp
 
 probeMarkers.push('DINGBELL_TEST_AI_DRAFT_TOKEN', '/__test/ai-draft', 'synthetic AI draft setup failed');
 
+test('the bundled node server contains no self-recursive provider wrapper', async () => {
+  const assets = join(distribution, 'node', 'server', 'assets');
+  let files: string[] = [];
+  try { files = await readdir(assets); } catch { return; }
+  const recursive: string[] = [];
+  for (const file of files.filter(name => name.endsWith('.js'))) {
+    const source = await readFile(join(assets, file), 'utf8');
+    for (const match of source.matchAll(/function (\w+)\(\)\s*\{\s*const base\s*=\s*(\w+)\(\)/g)) {
+      if (match[1] === match[2]) recursive.push(`${file}:${match[1]}`);
+    }
+  }
+  assert.deepEqual(recursive, [], 'a bundler rename must never bind a provider wrapper to itself');
+});
+
 test('the production build excludes local credential files', async () => {
   const entries = await readdir(distribution, { recursive: true });
   const credentialFiles = entries.filter(entry => /^\.(?:env|dev\.vars)(?:\.|$)/.test(entry.split(/[\\/]/).at(-1)!));

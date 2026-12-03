@@ -11,7 +11,6 @@ export default defineConfig(({ isSsrBuild }) => ({
   resolve: { alias: { '@': fileURLToPath(new URL('../../src/web', import.meta.url)),
      } },
   plugins: isSsrBuild ? [{ name: 'portable-runtime-only', enforce: 'pre', resolveId(source, importer) {
-    if (source === '@earendil-works/pi-ai/providers/nvidia' && !importer?.endsWith('/packages/agent-runtime/nvidia.ts')) return fileURLToPath(new URL('../../packages/agent-runtime/nvidia.ts', import.meta.url));
   } },resolveRuntime(),artifactGate()] : [react(), tailwindcss()],
   ssr: { noExternal: true },
   // Preserve content-hashed client assets for tabs opened before a local update.

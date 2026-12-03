@@ -27,7 +27,6 @@ export function createApplicationConfig(command: ConfigEnv['command'], options: 
     // CJS dependency so dev startup can evaluate @earendil-works/pi-ai.
     environments: { dingbell: { optimizeDeps: { include: ['partial-json'] } } },
     plugins: [{name:'cloudflare-pi-runtime',enforce:'pre' as const,resolveId(source:string,importer?:string){
-      if(source==='@earendil-works/pi-ai/providers/nvidia'&&!importer?.endsWith('/packages/agent-runtime/nvidia.ts'))return fileURLToPath(new URL('./packages/agent-runtime/nvidia.ts',import.meta.url));
     }},resolveRuntime(),...(command==='build'?[artifactGate({cloudflare:true})]:[]), react(), tailwindcss(), cloudflare({
       ...options.cloudflare,
       // A production build may point at a deployment-specific Wrangler configuration that

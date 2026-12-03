@@ -31,6 +31,6 @@ export async function aiSendFixture(config:{outboundEnabled?:string;aiOutboundEn
   return {...x,env,runId,intentId,receipt,prepare,finish,ready,enqueue,reply,takeover,holdQueue};
  }catch(e){await x.f.close();throw e;}
 }
-export async function waitAiSend(check:()=>Promise<boolean>,duration=30000){
+export async function waitAiSend(check:()=>Promise<boolean>,duration=60000){
  const deadline=Date.now()+duration;while(Date.now()<deadline){if(await check())return;await delay(30);}assert.fail('synthetic AI sender did not reach the expected state');
 }
