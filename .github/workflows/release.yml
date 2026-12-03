@@ -58,7 +58,16 @@ jobs:
           codesign --force --deep --sign - --timestamp=none "$app"
           codesign --verify --deep --strict "$app"
           ditto -c -k --sequesterRsrc --keepParent "$app" "desktop-release/DingBell-${version}-universal-mac.zip"
-          hdiutil create -volname DingBell -srcfolder "$app" -ov -format UDZO "desktop-release/DingBell-${version}-universal.dmg"
+          # hdiutil intermittently reports "Resource busy" when it reads the build
+          # directory directly, so mount a private copy and retry before failing.
+          stage="$(mktemp -d)"
+          ditto "$app" "$stage/DingBell.app"
+          for attempt in 1 2 3; do
+            hdiutil create -volname DingBell -srcfolder "$stage" -ov -format UDZO \
+              "desktop-release/DingBell-${version}-universal.dmg" && break
+            sleep 10
+          done
+          test -f "desktop-release/DingBell-${version}-universal.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-macos
