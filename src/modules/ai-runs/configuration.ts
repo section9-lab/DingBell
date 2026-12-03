@@ -1,4 +1,4 @@
-import {nvidiaProvider} from './nvidia.ts';
+import {nvidiaProvider} from '../../../packages/agent-runtime/nvidia.ts';
 import {freezeAiConfig} from './storage.ts';
 import {SUPPORT_BASE_URL,SUPPORT_MODEL_TEMPLATE_ID,validateSupportModel} from './policy.ts';
 import type {SupportBindings} from './execution.ts';
