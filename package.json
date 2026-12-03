@@ -1,6 +1,6 @@
 {
   "name": "dingbell",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "AI customer support for ecommerce teams: shared TypeScript business core with Cloudflare, Vercel and self-managed Node adapters.",
   "main": "desktop/main.mjs",

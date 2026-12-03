@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -127,14 +127,41 @@ function startServer(secrets, settings, port) {
   });
   child.stdout?.on('data', chunk => writeLog(`out ${String(chunk).trimEnd()}`));
   child.stderr?.on('data', chunk => writeLog(`err ${String(chunk).trimEnd()}`));
+  child.once('error', error => {
+    writeLog(`server spawn failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+  });
   child.once('exit', (code, signal) => {
     writeLog(`server exited code=${code ?? 'null'} signal=${signal ?? 'null'}`);
     if (!quitting) {
-      dialog.showErrorBox('DingBell 已停止', `本地服务进程意外退出。\n日志：${logPath}`);
+      // Windows users have no console, so the dialog carries the tail of the log.
+      const tail = diagnosticTail();
+      dialog.showErrorBox('DingBell 已停止', `本地服务进程意外退出（code=${code ?? 'null'} signal=${signal ?? 'null'}）。\n\n${tail}\n\n日志：${logPath}`);
       app.quit();
     }
   });
   return { child, url };
+}
+
+/**
+ * Collects the lines a user can paste into a bug report: the runtime versions,
+ * the packaged paths and the tail of the failing server log. Windows installs
+ * have no console, so this is the only way to see why the child process died.
+ */
+function diagnosticTail() {
+  const lines = [
+    `electron=${process.versions.electron ?? 'unknown'} node=${process.versions.node ?? 'unknown'} chrome=${process.versions.chrome ?? 'unknown'}`,
+    `platform=${process.platform} arch=${process.arch} packaged=${app.isPackaged}`,
+    `server=${serverDirectory} (${existsSync(join(serverDirectory, 'server.mjs')) ? 'present' : 'MISSING'})`,
+    `migrations=${migrationsDirectory} (${existsSync(migrationsDirectory) ? 'present' : 'MISSING'})`,
+    `data=${dataDirectory}`,
+  ];
+  try {
+    const log = readFileSync(logPath, 'utf8').trimEnd().split(/\r?\n/);
+    lines.push('--- server.log tail ---', ...log.slice(-12));
+  } catch {
+    lines.push('--- server.log unavailable ---');
+  }
+  return lines.join('\n').slice(-2000);
 }
 
 async function waitForHealth(url, child, timeoutMs = 60_000) {
@@ -430,6 +457,11 @@ async function boot() {
       await createSetupWindow();
     }
   }
+  if (!existsSync(join(serverDirectory, 'server.mjs'))) {
+    throw new Error(`SERVER_BUNDLE_MISSING: ${serverDirectory}`);
+  }
+  writeLog(`runtime electron=${process.versions.electron ?? 'unknown'} node=${process.versions.node ?? 'unknown'} platform=${process.platform} arch=${process.arch}`);
+  writeLog(`paths server=${serverDirectory} migrations=${migrationsDirectory} data=${dataDirectory}`);
   const settings = readDesktopSettings(settingsPath);
   if (settings.warning) writeLog(`desktop settings: ${settings.warning}`);
   if (settings.aiModelAllowedHosts.length) writeLog(`allowed model hosts: ${settings.aiModelAllowedHosts.join(',')}`);
